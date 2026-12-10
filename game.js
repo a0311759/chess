@@ -1,4 +1,5 @@
 
+
 (function (global) {
   "use strict";
 
@@ -913,13 +914,11 @@
     searchAborted = false;
     nodesSearched = 0;
 
-    // 1) Exact score of the played move
     makeMove(pos, playedMove, 0);
     const playedScore = -negamax(pos, depth - 1, -INF, INF, 1, deadline);
     unmakeMove(pos, playedMove, 0);
     if (searchAborted) return null;
 
-    // 2) Search remaining moves with alpha starting at playedScore
     let bestScore = playedScore;
     let bestMove = playedMove;
     const ordered = orderRootMoves(pos.board, legalMoves);
@@ -979,27 +978,28 @@
 
       while (plyIdx <= total) {
         const entry = history[plyIdx];
-        const posBefore = history[plyIdx - 1].pos;
+        if (!entry.analysis) {
+          const posBefore = history[plyIdx - 1].pos;
 
-        // Try 3-ply analysis first; fall back to 2-ply if a position is unusually dense
-        let result = evaluateSinglePly(posBefore, entry.move, 3, sliceStart + 45);
-        if (!result) {
-          result = evaluateSinglePly(posBefore, entry.move, 2, performance.now() + 60);
-        }
-        if (!result) {
-          const fallbackEval = evaluate(entry.pos);
-          const evalWhite = entry.pos.turn === 1 ? fallbackEval : -fallbackEval;
-          result = {
-            evalWhite,
-            bestMove: entry.move,
-            bestMoveSan: entry.san,
-            cpLoss: 0,
-            tag: "Good",
-            accuracy: 85
-          };
-        }
+          let result = evaluateSinglePly(posBefore, entry.move, 3, sliceStart + 45);
+          if (!result) {
+            result = evaluateSinglePly(posBefore, entry.move, 2, performance.now() + 60);
+          }
+          if (!result) {
+            const fallbackEval = evaluate(entry.pos);
+            const evalWhite = entry.pos.turn === 1 ? fallbackEval : -fallbackEval;
+            result = {
+              evalWhite,
+              bestMove: entry.move,
+              bestMoveSan: entry.san,
+              cpLoss: 0,
+              tag: "Good",
+              accuracy: 85
+            };
+          }
 
-        entry.analysis = result;
+          entry.analysis = result;
+        }
         plyIdx++;
 
         if (performance.now() - sliceStart >= 22) break;
