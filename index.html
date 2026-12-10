@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,101 +9,105 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="hud">
-    <div class="status-wrap">
-      <div class="meta-badge" id="metaBadge">Select a difficulty to start</div>
-      <div class="status" id="statusText">Ready</div>
-    </div>
-    <button class="new-game" id="newGameBtn" type="button">New Game</button>
-  </div>
-
-  <div class="player-bar" id="opponentBar">
-    <div class="player-info">
-      <span class="player-name" id="opponentLabel">Opponent</span>
-      <span class="player-points" id="opponentPoints">Points: 0</span>
-    </div>
-    <div class="clock" id="opponentClock">--:--</div>
-  </div>
-
-  <div class="board-wrap">
-    <div class="board" id="board"></div>
-    <svg class="arrow-layer" id="arrowLayer" viewBox="0 0 800 800" aria-hidden="true"></svg>
-
-    <div class="overlay" id="promoOverlay">
-      <div class="modal-box">
-        <div class="modal-title">Promote pawn to:</div>
-        <div class="promo-choices" id="promoChoices"></div>
-      </div>
-    </div>
-  </div>
-
-  <div class="player-bar" id="userBar">
-    <div class="player-info">
-      <span class="player-name" id="userLabel">You</span>
-      <span class="player-points" id="userPoints">Points: 0</span>
-    </div>
-    <div class="clock" id="userClock">--:--</div>
-  </div>
-
-  <section class="analysis-panel" id="analysisPanel" aria-live="polite">
-    <div class="analysis-header">
-      <div class="result-wrap">
-        <h2 class="result-title" id="resultTitle">Game Over</h2>
-        <div class="result-subtitle" id="resultSubtitle"></div>
-      </div>
-      <button class="new-game" id="playAgainBtn" type="button">Play Again</button>
-    </div>
-
-    <div class="analysis-progress" id="analysisProgress">
-      <div class="progress-text" id="analysisProgressText">Analyzing game...</div>
-      <div class="progress-track">
-        <div class="progress-fill" id="analysisProgressFill"></div>
-      </div>
-    </div>
-
-    <div class="accuracy-grid" id="accuracyGrid">
-      <div class="accuracy-card">
-        <div class="acc-header">
-          <span class="acc-label" id="accUserLabel">You</span>
-          <span class="acc-value" id="accUserVal">--%</span>
+  <main class="app-layout" id="appLayout">
+    <div class="board-column">
+      <div class="hud">
+        <div class="status-wrap">
+          <div class="meta-badge" id="metaBadge">Select a difficulty to start</div>
+          <div class="status" id="statusText">Ready</div>
         </div>
-        <div class="acc-counts" id="accUserCounts"></div>
+        <button class="new-game" id="newGameBtn" type="button">New Game</button>
       </div>
-      <div class="accuracy-card">
-        <div class="acc-header">
-          <span class="acc-label" id="accOppLabel">Opponent</span>
-          <span class="acc-value" id="accOppVal">--%</span>
+
+      <div class="player-bar" id="opponentBar">
+        <div class="player-info">
+          <span class="player-name" id="opponentLabel">Opponent</span>
+          <span class="player-points" id="opponentPoints">Points: 0</span>
         </div>
-        <div class="acc-counts" id="accOppCounts"></div>
+        <div class="clock" id="opponentClock">--:--</div>
+      </div>
+
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+        <svg class="arrow-layer" id="arrowLayer" viewBox="0 0 800 800" aria-hidden="true"></svg>
+
+        <div class="overlay" id="promoOverlay">
+          <div class="modal-box">
+            <div class="modal-title">Promote pawn to:</div>
+            <div class="promo-choices" id="promoChoices"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="player-bar" id="userBar">
+        <div class="player-info">
+          <span class="player-name" id="userLabel">You</span>
+          <span class="player-points" id="userPoints">Points: 0</span>
+        </div>
+        <div class="clock" id="userClock">--:--</div>
       </div>
     </div>
 
-    <div class="eval-row">
-      <span class="eval-side">W</span>
-      <div class="eval-track">
-        <div class="eval-fill" id="evalFill"></div>
+    <section class="analysis-panel" id="analysisPanel" aria-live="polite">
+      <div class="analysis-header">
+        <div class="result-wrap">
+          <h2 class="result-title" id="resultTitle">Game Over</h2>
+          <div class="result-subtitle" id="resultSubtitle"></div>
+        </div>
+        <button class="new-game" id="playAgainBtn" type="button">Play Again</button>
       </div>
-      <span class="eval-score" id="evalScore">0.0</span>
-    </div>
 
-    <div class="coach-box" id="coachBox">
-      <span class="coach-badge tag-neutral" id="coachBadge">Start</span>
-      <div class="coach-text">
-        <div class="coach-move" id="coachMove">Starting position</div>
-        <div class="coach-detail" id="coachDetail">Use the arrows or click any move below to review.</div>
+      <div class="analysis-progress" id="analysisProgress">
+        <div class="progress-text" id="analysisProgressText">Analyzing game...</div>
+        <div class="progress-track">
+          <div class="progress-fill" id="analysisProgressFill"></div>
+        </div>
       </div>
-    </div>
 
-    <div class="review-controls">
-      <button class="nav-btn" id="firstBtn" type="button" title="Start (Home)">|◀</button>
-      <button class="nav-btn" id="prevBtn" type="button" title="Previous (←)">◀</button>
-      <button class="nav-btn" id="nextBtn" type="button" title="Next (→)">▶</button>
-      <button class="nav-btn" id="lastBtn" type="button" title="End (End)">▶|</button>
-      <button class="nav-btn flip-btn" id="flipBtn" type="button" title="Flip Board">⇅ Flip</button>
-    </div>
+      <div class="accuracy-grid" id="accuracyGrid">
+        <div class="accuracy-card">
+          <div class="acc-header">
+            <span class="acc-label" id="accUserLabel">You</span>
+            <span class="acc-value" id="accUserVal">--%</span>
+          </div>
+          <div class="acc-counts" id="accUserCounts"></div>
+        </div>
+        <div class="accuracy-card">
+          <div class="acc-header">
+            <span class="acc-label" id="accOppLabel">Opponent</span>
+            <span class="acc-value" id="accOppVal">--%</span>
+          </div>
+          <div class="acc-counts" id="accOppCounts"></div>
+        </div>
+      </div>
 
-    <div class="move-list" id="moveList"></div>
-  </section>
+      <div class="eval-row">
+        <span class="eval-side">W</span>
+        <div class="eval-track">
+          <div class="eval-fill" id="evalFill"></div>
+        </div>
+        <span class="eval-score" id="evalScore">0.0</span>
+      </div>
+
+      <div class="coach-box" id="coachBox">
+        <span class="coach-badge tag-neutral" id="coachBadge">Start</span>
+        <div class="coach-text">
+          <div class="coach-move" id="coachMove">Starting position</div>
+          <div class="coach-detail" id="coachDetail">Use the arrows or click any move below to review.</div>
+        </div>
+      </div>
+
+      <div class="review-controls">
+        <button class="nav-btn" id="firstBtn" type="button" title="Start (Home)">|◀</button>
+        <button class="nav-btn" id="prevBtn" type="button" title="Previous (←)">◀</button>
+        <button class="nav-btn" id="nextBtn" type="button" title="Next (→)">▶</button>
+        <button class="nav-btn" id="lastBtn" type="button" title="End (End)">▶|</button>
+        <button class="nav-btn flip-btn" id="flipBtn" type="button" title="Flip Board">⇅ Flip</button>
+      </div>
+
+      <div class="move-list" id="moveList"></div>
+    </section>
+  </main>
 
   <div class="overlay full-screen open" id="difficultyOverlay">
     <div class="modal-box setup-box">
