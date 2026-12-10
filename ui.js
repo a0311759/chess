@@ -3,6 +3,7 @@
   "use strict";
 
   const G = window.ChessGame;
+  const SESSION_KEY = "offline_chess_session_v1";
 
   const boardEl = document.getElementById("board");
   const arrowLayerEl = document.getElementById("arrowLayer");
@@ -34,7 +35,6 @@
   const timeNoneBtn = document.getElementById("timeNoneBtn");
   const timeBackBtn = document.getElementById("timeBackBtn");
 
-  // Post-game analysis elements
   const analysisPanel = document.getElementById("analysisPanel");
   const resultTitleEl = document.getElementById("resultTitle");
   const resultSubtitleEl = document.getElementById("resultSubtitle");
@@ -99,11 +99,181 @@
   let positionCounts = {};
   let activeGameId = 0;
 
-  // Move history & review state
   let gameHistory = [];
   let reviewMode = false;
   let reviewIndex = 0;
   let analysisReady = false;
+  let lastClockSaveAt = 0;
+
+  // --- Session Storage Persistence ---
+
+  function serializePos(p) {
+    return {
+      board: Array.from(p.board),
+      turn: p.turn,
+      castling: p.castling,
+      ep: p.ep,
+      halfmove: p.halfmove,
+      fullmove: p.fullmove,
+      wKing: p.wKing,
+      bKing: p.bKing
+    };
+  }
+
+  function deserializePos(raw) {
+    return {
+      board: new Int8Array(raw.board),
+      turn: raw.turn,
+      castling: raw.castling,
+      ep: raw.ep,
+      halfmove: raw.halfmove,
+      fullmove: raw.fullmove,
+      wKing: raw.wKing,
+      bKing: raw.bKing
+    };
+  }
+
+  function saveSession() {
+    if (!gameStarted) return;
+    try {
+      const payload = {
+        v: 1,
+        gameStarted,
+        gameOver,
+        reviewMode,
+        reviewIndex,
+        analysisReady,
+        userSide,
+        opponentSide,
+        viewAsSide,
+        searchDepth,
+        difficultyLabel,
+        whitePoints,
+        blackPoints,
+        timeLimitMs,
+        timeLabel,
+        whiteTimeMs,
+        blackTimeMs,
+        timedOutSide,
+        lastUserMoveMs,
+        lastMove,
+        positionCounts,
+        pos: serializePos(pos),
+        gameHistory: gameHistory.map(entry => ({
+          move: entry.move,
+          san: entry.san,
+          moverSide: entry.moverSide,
+          pos: serializePos(entry.pos),
+          whitePoints: entry.whitePoints,
+          blackPoints: entry.blackPoints,
+          analysis: entry.analysis
+        }))
+      };
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+      lastClockSaveAt = performance.now();
+    } catch {
+      // Ignore storage quota or sandbox restrictions
+    }
+  }
+
+  function clearSession() {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  function restoreSession() {
+    try {
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return false;
+
+      const data = JSON.parse(raw);
+      if (!data || data.v !== 1 || !data.gameStarted || !data.pos ||
+          !Array.isArray(data.pos.board) || data.pos.board.length !== 64 ||
+          !Array.isArray(data.gameHistory) || data.gameHistory.length === 0) {
+        return false;
+      }
+
+      activeGameId++;
+      stopPendingTurn();
+      stopClock();
+      G.cancelAnalysis();
+
+      pos = deserializePos(data.pos);
+      userSide = data.userSide === -1 ? -1 : 1;
+      opponentSide = -userSide;
+      viewAsSide = data.viewAsSide === -1 ? -1 : 1;
+      searchDepth = data.searchDepth === 4 ? 4 : 2;
+      difficultyLabel = typeof data.difficultyLabel === "string" ? data.difficultyLabel : "Easy";
+
+      whitePoints = Number(data.whitePoints) || 0;
+      blackPoints = Number(data.blackPoints) || 0;
+
+      timeLimitMs = data.timeLimitMs === null ? null : Number(data.timeLimitMs);
+      timeLabel = typeof data.timeLabel === "string" ? data.timeLabel : "No time";
+      whiteTimeMs = Number(data.whiteTimeMs) || 0;
+      blackTimeMs = Number(data.blackTimeMs) || 0;
+      timedOutSide = Number(data.timedOutSide) || 0;
+      lastUserMoveMs = Number(data.lastUserMoveMs) || 1500;
+
+      lastMove = data.lastMove !== undefined ? data.lastMove : null;
+      positionCounts = data.positionCounts && typeof data.positionCounts === "object"
+        ? data.positionCounts
+        : {};
+
+      gameHistory = data.gameHistory.map(entry => ({
+        move: entry.move,
+        san: entry.san,
+        moverSide: entry.moverSide,
+        pos: deserializePos(entry.pos),
+        whitePoints: Number(entry.whitePoints) || 0,
+        blackPoints: Number(entry.blackPoints) || 0,
+        analysis: entry.analysis || null
+      }));
+
+      gameStarted = true;
+      gameOver = Boolean(data.gameOver);
+      reviewMode = Boolean(data.reviewMode);
+      reviewIndex = Math.max(0, Math.min(gameHistory.length - 1, Number(data.reviewIndex) || 0));
+      analysisReady = Boolean(data.analysisReady);
+      selectedSq = null;
+      pendingPromotions = null;
+
+      legalMovesCache = G.generateLegalMoves(pos);
+
+      promoOverlay.classList.remove("open");
+      difficultyOverlay.classList.remove("open");
+      timeOverlay.classList.remove("open");
+
+      metaBadgeEl.textContent = `${difficultyLabel} • ${timeLabel}`;
+
+      if (gameOver) {
+        openPostGameAnalysis(true, reviewIndex);
+      } else {
+        analysisPanel.classList.remove("open");
+        clearArrows();
+        startClock();
+        updatePlayerBars();
+        updateStatus();
+        render();
+
+        if (pos.turn === opponentSide) {
+          triggerOpponentTurn();
+        } else {
+          userTurnStartTime = performance.now();
+        }
+      }
+
+      return true;
+    } catch {
+      clearSession();
+      return false;
+    }
+  }
+
+  // --- Timers & Opponent Pacing ---
 
   function stopPendingTurn() {
     G.cancelSearch();
@@ -310,6 +480,9 @@
     }
 
     updatePlayerBars();
+    if (now - lastClockSaveAt >= 1000) {
+      saveSession();
+    }
   }
 
   function getOutcomeInfo() {
@@ -344,7 +517,8 @@
     promoOverlay.classList.remove("open");
     updatePlayerBars();
     updateStatus();
-    openPostGameAnalysis();
+    openPostGameAnalysis(false);
+    saveSession();
   }
 
   function startClock() {
@@ -359,6 +533,8 @@
     stopPendingTurn();
     stopClock();
     G.cancelAnalysis();
+    clearSession();
+    gameStarted = false;
     reviewMode = false;
     analysisPanel.classList.remove("open");
     clearArrows();
@@ -437,6 +613,7 @@
     updatePlayerBars();
     updateStatus();
     render();
+    saveSession();
 
     if (pos.turn === opponentSide) {
       triggerOpponentTurn();
@@ -491,13 +668,15 @@
       stopClock();
       updatePlayerBars();
       updateStatus();
-      openPostGameAnalysis();
+      openPostGameAnalysis(false);
+      saveSession();
       return;
     }
 
     updatePlayerBars();
     updateStatus();
     render();
+    saveSession();
 
     if (pos.turn === opponentSide) {
       triggerOpponentTurn();
@@ -517,7 +696,8 @@
         stopClock();
         updatePlayerBars();
         updateStatus();
-        openPostGameAnalysis();
+        openPostGameAnalysis(false);
+        saveSession();
       } else {
         updatePlayerBars();
         updateStatus();
@@ -733,7 +913,6 @@
     moveListEl.appendChild(fragment);
     moveListEl.scrollTop = prevScrollTop;
 
-    // Keep the active move visible inside the move list without scrolling the page
     const activeChip = moveListEl.querySelector(".move-chip.active");
     if (activeChip) {
       const listRect = moveListEl.getBoundingClientRect();
@@ -834,7 +1013,12 @@
   }
 
   function scrollToBoard() {
-    opponentBarEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    const boardRect = boardEl.getBoundingClientRect();
+    const panelRect = analysisPanel.getBoundingClientRect();
+    const isStacked = panelRect.top >= boardRect.bottom - 10;
+    if (isStacked) {
+      opponentBarEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   function goToPly(index, shouldScrollToBoard = false) {
@@ -844,16 +1028,18 @@
     updateReviewStepUI();
     renderMoveList();
     render();
+    saveSession();
     if (shouldScrollToBoard) {
       scrollToBoard();
     }
   }
 
-  function openPostGameAnalysis() {
+  function openPostGameAnalysis(isRestore = false, initialIndex = null) {
     const currentGameId = activeGameId;
     reviewMode = true;
-    reviewIndex = gameHistory.length - 1;
-    analysisReady = false;
+    reviewIndex = initialIndex !== null
+      ? Math.max(0, Math.min(gameHistory.length - 1, initialIndex))
+      : gameHistory.length - 1;
     selectedSq = null;
 
     const outcome = getOutcomeInfo();
@@ -869,7 +1055,10 @@
     render();
 
     const totalPlies = gameHistory.length - 1;
-    if (totalPlies > 0) {
+    const needsAnalysis = totalPlies > 0 && gameHistory.slice(1).some(e => !e.analysis);
+
+    if (needsAnalysis) {
+      analysisReady = false;
       analysisProgressEl.classList.add("active");
       analysisProgressFillEl.style.width = "0%";
       analysisProgressTextEl.textContent = `Analyzing game (0 / ${totalPlies})...`;
@@ -892,13 +1081,21 @@
           updateAccuracySummary();
           updateReviewStepUI();
           renderMoveList();
+          saveSession();
         }
       );
     } else {
+      analysisReady = true;
       analysisProgressEl.classList.remove("active");
     }
 
-    analysisPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (!isRestore) {
+      const boardRect = boardEl.getBoundingClientRect();
+      const panelRect = analysisPanel.getBoundingClientRect();
+      if (panelRect.top >= boardRect.bottom - 10) {
+        analysisPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
   }
 
   // --- Board Interaction & Rendering ---
@@ -1056,35 +1253,43 @@
   newGameBtn.addEventListener("click", openDifficultyOverlay);
   playAgainBtn.addEventListener("click", openDifficultyOverlay);
 
-  firstBtn.addEventListener("click", () => goToPly(0));
-  prevBtn.addEventListener("click", () => goToPly(reviewIndex - 1));
-  nextBtn.addEventListener("click", () => goToPly(reviewIndex + 1));
-  lastBtn.addEventListener("click", () => goToPly(gameHistory.length - 1));
+  firstBtn.addEventListener("click", () => goToPly(0, true));
+  prevBtn.addEventListener("click", () => goToPly(reviewIndex - 1, true));
+  nextBtn.addEventListener("click", () => goToPly(reviewIndex + 1, true));
+  lastBtn.addEventListener("click", () => goToPly(gameHistory.length - 1, true));
 
   flipBtn.addEventListener("click", () => {
     viewAsSide = -viewAsSide;
     updatePlayerBars();
     updateReviewStepUI();
     render();
+    saveSession();
   });
 
   document.addEventListener("keydown", (e) => {
     if (!reviewMode) return;
     if (e.key === "ArrowLeft") {
       e.preventDefault();
-      goToPly(reviewIndex - 1);
+      goToPly(reviewIndex - 1, true);
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
-      goToPly(reviewIndex + 1);
+      goToPly(reviewIndex + 1, true);
     } else if (e.key === "Home") {
       e.preventDefault();
-      goToPly(0);
+      goToPly(0, true);
     } else if (e.key === "End") {
       e.preventDefault();
-      goToPly(gameHistory.length - 1);
+      goToPly(gameHistory.length - 1, true);
     }
   });
 
-  updatePlayerBars();
-  render();
+  window.addEventListener("pagehide", () => {
+    if (gameStarted && !gameOver) syncClock();
+    saveSession();
+  });
+
+  if (!restoreSession()) {
+    updatePlayerBars();
+    render();
+  }
 })();
