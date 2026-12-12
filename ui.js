@@ -3,7 +3,6 @@
   "use strict";
 
   const G = window.ChessGame;
-  const S = window.ChessSound;
   const SESSION_KEY = "offline_chess_session_v1";
 
   const boardEl = document.getElementById("board");
@@ -105,6 +104,30 @@
   let reviewIndex = 0;
   let analysisReady = false;
   let lastClockSaveAt = 0;
+
+  // --- Safe Sound Helpers ---
+
+  function playMoveSound(posBefore, move, posAfter) {
+    try {
+      const S = window.ChessSound;
+      if (S && typeof S.playForMove === "function") {
+        S.playForMove(posBefore, move, posAfter);
+      }
+    } catch {
+      // Never block rendering if audio fails
+    }
+  }
+
+  function playUiSound() {
+    try {
+      const S = window.ChessSound;
+      if (S && typeof S.move === "function") {
+        S.move();
+      }
+    } catch {
+      // Never block UI if audio fails
+    }
+  }
 
   // --- Session Storage Persistence ---
 
@@ -648,7 +671,7 @@
     else blackPoints += gained;
 
     G.makeMove(pos, move, 0);
-    if (S) S.playForMove(posBefore, move);
+    playMoveSound(posBefore, move, pos);
 
     lastMove = move;
     selectedSq = null;
@@ -1290,7 +1313,7 @@
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn || btn.disabled || btn.classList.contains("promo-btn")) return;
-    if (S) S.move();
+    playUiSound();
   });
 
   window.addEventListener("pagehide", () => {
