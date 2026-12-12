@@ -129,6 +129,84 @@
   let searchToken = 0;
   let analysisTimer = null;
   let analysisToken = 0;
+  let activeOpeningStrategy = null;
+
+  // World-class opening repertoire (5 strategies for White, 5 for Black)
+  const OPENING_LINES = [
+    // --- WHITE STRATEGIES ---
+    // 1. Ruy Lopez (Spanish Game)
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "g8f6", "e1g1", "f6e4", "d2d4"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1c3", "g8f6", "e4e5", "f6d7", "f2f4"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "c8f5", "e4g3"] },
+
+    // 2. Italian Game (Giuoco Piano)
+    { side: 1, name: "Italian Game", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6", "d2d3", "e8g8"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5", "c2c3"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "c7c5", "g1f3", "b8c6", "f1b5", "g7g6", "e1g1", "f8g7"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1d2", "g8f6", "e4e5", "f6d7", "f1d3"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "e4e5", "c8f5", "g1f3", "e7e6", "f1e2"] },
+
+    // 3. Queen's Gambit
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "c1g5", "f8e7", "e2e3"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "d7d5", "c2c4", "c7c6", "g1f3", "g8f6", "b1c3", "d5c4", "a2a4"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "d7d5", "c2c4", "d5c4", "g1f3", "g8f6", "e2e3", "e7e6", "f1c4"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8b4", "e2e3", "e8g8", "f1d3"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "e2e4", "d7d6", "g1f3"] },
+
+    // 4. English Opening
+    { side: 1, name: "English Opening", moves: ["c2c4", "e7e5", "b1c3", "g8f6", "g2g3", "d7d5", "c4d5", "f6d5", "f1g2"] },
+    { side: 1, name: "English Opening", moves: ["c2c4", "c7c5", "b1c3", "b8c6", "g2g3", "g7g6", "f1g2", "f8g7", "g1f3"] },
+    { side: 1, name: "English Opening", moves: ["c2c4", "g8f6", "b1c3", "e7e6", "e2e4", "d7d5", "e4e5", "d5d4"] },
+    { side: 1, name: "English Opening", moves: ["c2c4", "e7e6", "g1f3", "d7d5", "g2g3", "g8f6", "f1g2", "f8e7", "e1g1"] },
+
+    // 5. Reti Opening
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "d7d5", "g2g3", "g8f6", "f1g2", "c7c6", "e1g1", "c8f5", "d2d3"] },
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "g2g3", "e8g8", "f1g2"] },
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "c7c5", "c2c4", "b8c6", "b1c3", "g7g6", "e2e3", "f8g7", "d2d4"] },
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "e7e6", "g2g3", "d7d5", "f1g2", "g8f6", "e1g1", "f8e7", "c2c4"] },
+
+    // --- BLACK STRATEGIES ---
+    // 1. Sicilian Defense (Najdorf / Classical)
+    { side: -1, name: "Sicilian Defense", moves: ["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6"] },
+    { side: -1, name: "Sicilian Defense", moves: ["e2e4", "c7c5", "b1c3", "b8c6", "g2g3", "g7g6", "f1g2", "f8g7"] },
+    { side: -1, name: "Sicilian Defense", moves: ["e2e4", "c7c5", "c2c3", "g8f6", "e4e5", "f6d5", "d2d4", "c5d4"] },
+    { side: -1, name: "Sicilian Defense", moves: ["d2d4", "g8f6", "c2c4", "c7c5", "d4d5", "e7e6", "b1c3", "e6d5", "c4d5", "d7d6"] },
+    { side: -1, name: "Sicilian Defense", moves: ["c2c4", "c7c5", "b1c3", "b8c6", "g1f3", "g8f6"] },
+    { side: -1, name: "Sicilian Defense", moves: ["g1f3", "c7c5", "c2c4", "b8c6", "b1c3", "g8f6"] },
+
+    // 2. French Defense
+    { side: -1, name: "French Defense", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1c3", "g8f6", "e4e5", "f6d7", "f2f4", "c7c5"] },
+    { side: -1, name: "French Defense", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "e4e5", "c7c5", "c2c3", "b8c6", "g1f3", "d8b6"] },
+    { side: -1, name: "French Defense", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1d2", "g8f6", "e4e5", "f6d7", "f1d3", "c7c5"] },
+    { side: -1, name: "French Defense", moves: ["d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "c1g5", "f8e7"] },
+    { side: -1, name: "French Defense", moves: ["c2c4", "e7e6", "b1c3", "d7d5", "d2d4", "g8f6"] },
+    { side: -1, name: "French Defense", moves: ["g1f3", "d7d5", "g2g3", "g8f6", "f1g2", "e7e6"] },
+
+    // 3. Caro-Kann Defense
+    { side: -1, name: "Caro-Kann Defense", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "c8f5", "e4g3", "f5g6"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "e4e5", "c8f5", "g1f3", "e7e6", "f1e2", "c6c5"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["d2d4", "d7d5", "c2c4", "c7c6", "g1f3", "g8f6", "b1c3", "d5c4"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["c2c4", "c7c6", "g1f3", "d7d5", "e2e3", "g8f6"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["g1f3", "d7d5", "c2c4", "c7c6", "e2e3", "g8f6"] },
+
+    // 4. King's Indian Defense & Classical e5
+    { side: -1, name: "King's Indian & Classical", moves: ["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "e2e4", "d7d6", "g1f3", "e8g8"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["c2c4", "g8f6", "b1c3", "g7g6", "g2g3", "f8g7", "f1g2", "e8g8"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["g1f3", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7"] },
+
+    // 5. Nimzo-Indian & Petroff Defense
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8b4", "e2e3", "e8g8", "f1d3", "d7d5"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["d2d4", "g8f6", "c2c4", "e7e6", "g1f3", "d7d5", "b1c3", "f8e7"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["e2e4", "e7e5", "g1f3", "g8f6", "f3e5", "d7d6", "e5f3", "f6e4", "d2d4", "d6d5"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["c2c4", "e7e5", "b1c3", "g8f6", "g1f3", "b8c6"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["g1f3", "g8f6", "g2g3", "d7d5", "f1g2", "e7e6"] }
+  ];
+
+  const OPENING_BOOK = Object.create(null);
 
   function encodeMove(from, to, promo = 0, flag = 0) {
     return from | (to << 6) | (promo << 12) | (flag << 15);
@@ -136,6 +214,12 @@
 
   function squareName(sq) {
     return FILES[sq & 7] + (8 - (sq >> 3));
+  }
+
+  function parseSquare(name) {
+    const file = FILES.indexOf(name[0]);
+    const rank = 8 - parseInt(name[1], 10);
+    return (rank << 3) | file;
   }
 
   function createInitialPosition() {
@@ -519,6 +603,76 @@
     return legal;
   }
 
+  function uciToMove(pos, uci) {
+    const from = parseSquare(uci.slice(0, 2));
+    const to = parseSquare(uci.slice(2, 4));
+    const legal = generateLegalMoves(pos);
+    for (let i = 0; i < legal.length; i++) {
+      const m = legal[i];
+      if ((m & 63) === from && ((m >> 6) & 63) === to) {
+        return m;
+      }
+    }
+    return 0;
+  }
+
+  (function buildOpeningBook() {
+    for (let i = 0; i < OPENING_LINES.length; i++) {
+      const line = OPENING_LINES[i];
+      const pos = createInitialPosition();
+
+      for (let j = 0; j < line.moves.length; j++) {
+        const move = uciToMove(pos, line.moves[j]);
+        if (!move) break;
+
+        if (pos.turn === line.side) {
+          const key = positionKey(pos);
+          if (!OPENING_BOOK[key]) OPENING_BOOK[key] = [];
+          const exists = OPENING_BOOK[key].some(
+            entry => entry.move === move && entry.name === line.name
+          );
+          if (!exists) {
+            OPENING_BOOK[key].push({ move, name: line.name });
+          }
+        }
+
+        makeMove(pos, move, 22);
+      }
+    }
+  })();
+
+  function pickOpeningMove(pos, legalMoves) {
+    const key = positionKey(pos);
+    const entries = OPENING_BOOK[key];
+    if (!entries || entries.length === 0) return null;
+
+    // Reset strategy at the start of a new game
+    if (pos.fullmove === 1) {
+      activeOpeningStrategy = null;
+    }
+
+    // Filter to legal moves only
+    const valid = entries.filter(e => legalMoves.indexOf(e.move) !== -1);
+    if (valid.length === 0) return null;
+
+    // Pick a random strategy if none is active yet
+    if (!activeOpeningStrategy) {
+      const strategies = [];
+      for (let i = 0; i < valid.length; i++) {
+        if (strategies.indexOf(valid[i].name) === -1) {
+          strategies.push(valid[i].name);
+        }
+      }
+      activeOpeningStrategy = strategies[Math.floor(Math.random() * strategies.length)];
+    }
+
+    // Prefer moves belonging to the chosen strategy
+    const matching = valid.filter(e => e.name === activeOpeningStrategy);
+    const pool = matching.length > 0 ? matching : valid;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    return chosen.move;
+  }
+
   function hasAnyLegalMove(pos, ply) {
     const pseudo = generatePseudoMoves(pos);
     const side = pos.turn;
@@ -762,6 +916,17 @@
     }
     if (rootMoves.length === 1) {
       onComplete(rootMoves[0]);
+      return;
+    }
+
+    // Check world-class opening book first
+    const bookMove = pickOpeningMove(searchPos, rootMoves);
+    if (bookMove) {
+      searchTimer = setTimeout(() => {
+        if (token !== searchToken) return;
+        searchTimer = null;
+        onComplete(bookMove);
+      }, 120);
       return;
     }
 
@@ -1034,6 +1199,7 @@
     chooseMoveAsync,
     cancelSearch,
     analyzeGameAsync,
-    cancelAnalysis
+    cancelAnalysis,
+    getActiveOpening: () => activeOpeningStrategy
   };
 })(window);
