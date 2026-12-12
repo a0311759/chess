@@ -1,115 +1,252 @@
 
-(function () {
+
+(function (global) {
   "use strict";
 
-  const G = window.ChessGame;
-  const SESSION_KEY = "offline_chess_session_v1";
+  const FILES = "abcdefgh";
+  const GLYPHS = ["", "♟", "♞", "♝", "♜", "♛", "♚"];
+  const PIECE_LETTERS = ["", "", "N", "B", "R", "Q", "K"];
+  const PIECE_VALUES = [0, 100, 320, 330, 500, 900, 20000];
+  const SCORE_POINTS = [0, 1, 3, 3, 5, 9, 0];
+  const INF = 1000000;
+  const MATE_SCORE = 100000;
 
-  const boardEl = document.getElementById("board");
-  const arrowLayerEl = document.getElementById("arrowLayer");
-  const metaBadgeEl = document.getElementById("metaBadge");
-  const statusTextEl = document.getElementById("statusText");
-  const newGameBtn = document.getElementById("newGameBtn");
+  const PST = [
+    null,
+    new Int16Array([
+       0,  0,  0,  0,  0,  0,  0,  0,
+      50, 50, 50, 50, 50, 50, 50, 50,
+      10, 10, 20, 30, 30, 20, 10, 10,
+       5,  5, 10, 25, 25, 10,  5,  5,
+       0,  0,  0, 20, 20,  0,  0,  0,
+       5, -5,-10,  0,  0,-10, -5,  5,
+       5, 10, 10,-20,-20, 10, 10,  5,
+       0,  0,  0,  0,  0,  0,  0,  0
+    ]),
+    new Int16Array([
+      -50,-40,-30,-30,-30,-30,-40,-50,
+      -40,-20,  0,  0,  0,  0,-20,-40,
+      -30,  0, 10, 15, 15, 10,  0,-30,
+      -30,  5, 15, 20, 20, 15,  5,-30,
+      -30,  0, 15, 20, 20, 15,  0,-30,
+      -30,  5, 10, 15, 15, 10,  5,-30,
+      -40,-20,  0,  5,  5,  0,-20,-40,
+      -50,-40,-30,-30,-30,-30,-40,-50
+    ]),
+    new Int16Array([
+      -20,-10,-10,-10,-10,-10,-10,-20,
+      -10,  0,  0,  0,  0,  0,  0,-10,
+      -10,  0,  5, 10, 10,  5,  0,-10,
+      -10,  5,  5, 10, 10,  5,  5,-10,
+      -10,  0, 10, 10, 10, 10,  0,-10,
+      -10, 10, 10, 10, 10, 10, 10,-10,
+      -10,  5,  0,  0,  0,  0,  5,-10,
+      -20,-10,-10,-10,-10,-10,-10,-20
+    ]),
+    new Int16Array([
+        0,  0,  0,  0,  0,  0,  0,  0,
+        5, 10, 10, 10, 10, 10, 10,  5,
+       -5,  0,  0,  0,  0,  0,  0, -5,
+       -5,  0,  0,  0,  0,  0,  0, -5,
+       -5,  0,  0,  0,  0,  0,  0, -5,
+       -5,  0,  0,  0,  0,  0,  0, -5,
+       -5,  0,  0,  0,  0,  0,  0, -5,
+        0,  0,  0,  5,  5,  0,  0,  0
+    ]),
+    new Int16Array([
+      -20,-10,-10, -5, -5,-10,-10,-20,
+      -10,  0,  0,  0,  0,  0,  0,-10,
+      -10,  0,  5,  5,  5,  5,  0,-10,
+       -5,  0,  5,  5,  5,  5,  0, -5,
+        0,  0,  5,  5,  5,  5,  0, -5,
+      -10,  5,  5,  5,  5,  5,  0,-10,
+      -10,  0,  5,  0,  0,  0,  0,-10,
+      -20,-10,-10, -5, -5,-10,-10,-20
+    ]),
+    new Int16Array([
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -20,-30,-30,-40,-40,-30,-30,-20,
+      -10,-20,-20,-20,-20,-20,-20,-10,
+       20, 20,  0,  0,  0,  0, 20, 20,
+       20, 30, 10,  0,  0, 10, 30, 20
+    ])
+  ];
 
-  const opponentBarEl = document.getElementById("opponentBar");
-  const opponentLabelEl = document.getElementById("opponentLabel");
-  const opponentPointsEl = document.getElementById("opponentPoints");
-  const opponentClockEl = document.getElementById("opponentClock");
+  const CASTLE_MASK = new Uint8Array(64).fill(15);
+  CASTLE_MASK[0]  &= ~8;
+  CASTLE_MASK[4]  &= ~12;
+  CASTLE_MASK[7]  &= ~4;
+  CASTLE_MASK[56] &= ~2;
+  CASTLE_MASK[60] &= ~3;
+  CASTLE_MASK[63] &= ~1;
 
-  const userBarEl = document.getElementById("userBar");
-  const userLabelEl = document.getElementById("userLabel");
-  const userPointsEl = document.getElementById("userPoints");
-  const userClockEl = document.getElementById("userClock");
+  const KNIGHT_ATTACKS = new Array(64);
+  const KING_ATTACKS = new Array(64);
 
-  const promoOverlay = document.getElementById("promoOverlay");
-  const promoChoicesEl = document.getElementById("promoChoices");
+  (function buildLookupTables() {
+    const kDirs = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    const gDirs = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
 
-  const difficultyOverlay = document.getElementById("difficultyOverlay");
-  const easyBtn = document.getElementById("easyBtn");
-  const hardBtn = document.getElementById("hardBtn");
+    for (let sq = 0; sq < 64; sq++) {
+      const r = sq >> 3;
+      const c = sq & 7;
+      const km = [];
+      const gm = [];
 
-  const timeOverlay = document.getElementById("timeOverlay");
-  const time1Btn = document.getElementById("time1Btn");
-  const time5Btn = document.getElementById("time5Btn");
-  const time10Btn = document.getElementById("time10Btn");
-  const timeNoneBtn = document.getElementById("timeNoneBtn");
-  const timeBackBtn = document.getElementById("timeBackBtn");
+      for (let i = 0; i < kDirs.length; i++) {
+        const nr = r + kDirs[i][0];
+        const nc = c + kDirs[i][1];
+        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) km.push((nr << 3) | nc);
+      }
+      for (let i = 0; i < gDirs.length; i++) {
+        const nr = r + gDirs[i][0];
+        const nc = c + gDirs[i][1];
+        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) gm.push((nr << 3) | nc);
+      }
+      KNIGHT_ATTACKS[sq] = new Uint8Array(km);
+      KING_ATTACKS[sq] = new Uint8Array(gm);
+    }
+  })();
 
-  const analysisPanel = document.getElementById("analysisPanel");
-  const resultTitleEl = document.getElementById("resultTitle");
-  const resultSubtitleEl = document.getElementById("resultSubtitle");
-  const playAgainBtn = document.getElementById("playAgainBtn");
+  const DIAG_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1]];
+  const ORTHO_DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
 
-  const analysisProgressEl = document.getElementById("analysisProgress");
-  const analysisProgressTextEl = document.getElementById("analysisProgressText");
-  const analysisProgressFillEl = document.getElementById("analysisProgressFill");
+  const UNDO_CAP = new Int8Array(24);
+  const UNDO_CASTLE = new Uint8Array(24);
+  const UNDO_EP = new Int8Array(24);
+  const UNDO_HALF = new Uint16Array(24);
+  const UNDO_FULL = new Uint16Array(24);
+  const UNDO_WK = new Uint8Array(24);
+  const UNDO_BK = new Uint8Array(24);
+  const KILLER_MOVES = new Int32Array(24);
 
-  const accUserLabelEl = document.getElementById("accUserLabel");
-  const accUserValEl = document.getElementById("accUserVal");
-  const accUserCountsEl = document.getElementById("accUserCounts");
+  let nodesSearched = 0;
+  let searchAborted = false;
+  let searchTimer = null;
+  let searchToken = 0;
+  let analysisTimer = null;
+  let analysisToken = 0;
+  let activeOpeningStrategy = null;
 
-  const accOppLabelEl = document.getElementById("accOppLabel");
-  const accOppValEl = document.getElementById("accOppVal");
-  const accOppCountsEl = document.getElementById("accOppCounts");
+  // World-class opening repertoire (5 strategies for White, 5 for Black)
+  const OPENING_LINES = [
+    // --- WHITE STRATEGIES ---
+    // 1. Ruy Lopez (Spanish Game)
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "g8f6", "e1g1", "f6e4", "d2d4"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1c3", "g8f6", "e4e5", "f6d7", "f2f4"] },
+    { side: 1, name: "Ruy Lopez", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "c8f5", "e4g3"] },
 
-  const evalFillEl = document.getElementById("evalFill");
-  const evalScoreEl = document.getElementById("evalScore");
+    // 2. Italian Game (Giuoco Piano)
+    { side: 1, name: "Italian Game", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6", "d2d3", "e8g8"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5", "c2c3"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "c7c5", "g1f3", "b8c6", "f1b5", "g7g6", "e1g1", "f8g7"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1d2", "g8f6", "e4e5", "f6d7", "f1d3"] },
+    { side: 1, name: "Italian Game", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "e4e5", "c8f5", "g1f3", "e7e6", "f1e2"] },
 
-  const coachBadgeEl = document.getElementById("coachBadge");
-  const coachMoveEl = document.getElementById("coachMove");
-  const coachDetailEl = document.getElementById("coachDetail");
+    // 3. Queen's Gambit
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "c1g5", "f8e7", "e2e3"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "d7d5", "c2c4", "c7c6", "g1f3", "g8f6", "b1c3", "d5c4", "a2a4"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "d7d5", "c2c4", "d5c4", "g1f3", "g8f6", "e2e3", "e7e6", "f1c4"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8b4", "e2e3", "e8g8", "f1d3"] },
+    { side: 1, name: "Queen's Gambit", moves: ["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "e2e4", "d7d6", "g1f3"] },
 
-  const firstBtn = document.getElementById("firstBtn");
-  const prevBtn = document.getElementById("prevBtn");
-  const nextBtn = document.getElementById("nextBtn");
-  const lastBtn = document.getElementById("lastBtn");
-  const flipBtn = document.getElementById("flipBtn");
-  const moveListEl = document.getElementById("moveList");
+    // 4. English Opening
+    { side: 1, name: "English Opening", moves: ["c2c4", "e7e5", "b1c3", "g8f6", "g2g3", "d7d5", "c4d5", "f6d5", "f1g2"] },
+    { side: 1, name: "English Opening", moves: ["c2c4", "c7c5", "b1c3", "b8c6", "g2g3", "g7g6", "f1g2", "f8g7", "g1f3"] },
+    { side: 1, name: "English Opening", moves: ["c2c4", "g8f6", "b1c3", "e7e6", "e2e4", "d7d5", "e4e5", "d5d4"] },
+    { side: 1, name: "English Opening", moves: ["c2c4", "e7e6", "g1f3", "d7d5", "g2g3", "g8f6", "f1g2", "f8e7", "e1g1"] },
 
-  let pos = G.createInitialPosition();
-  let userSide = 1;
-  let opponentSide = -1;
-  let viewAsSide = 1;
-  let searchDepth = 2;
-  let difficultyLabel = "Easy";
-  let pendingDifficulty = { depth: 2, label: "Easy" };
+    // 5. Reti Opening
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "d7d5", "g2g3", "g8f6", "f1g2", "c7c6", "e1g1", "c8f5", "d2d3"] },
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "g2g3", "e8g8", "f1g2"] },
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "c7c5", "c2c4", "b8c6", "b1c3", "g7g6", "e2e3", "f8g7", "d2d4"] },
+    { side: 1, name: "Reti Opening", moves: ["g1f3", "e7e6", "g2g3", "d7d5", "f1g2", "g8f6", "e1g1", "f8e7", "c2c4"] },
 
-  let whitePoints = 0;
-  let blackPoints = 0;
+    // --- BLACK STRATEGIES ---
+    // 1. Sicilian Defense (Najdorf / Classical)
+    { side: -1, name: "Sicilian Defense", moves: ["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6"] },
+    { side: -1, name: "Sicilian Defense", moves: ["e2e4", "c7c5", "b1c3", "b8c6", "g2g3", "g7g6", "f1g2", "f8g7"] },
+    { side: -1, name: "Sicilian Defense", moves: ["e2e4", "c7c5", "c2c3", "g8f6", "e4e5", "f6d5", "d2d4", "c5d4"] },
+    { side: -1, name: "Sicilian Defense", moves: ["d2d4", "g8f6", "c2c4", "c7c5", "d4d5", "e7e6", "b1c3", "e6d5", "c4d5", "d7d6"] },
+    { side: -1, name: "Sicilian Defense", moves: ["c2c4", "c7c5", "b1c3", "b8c6", "g1f3", "g8f6"] },
+    { side: -1, name: "Sicilian Defense", moves: ["g1f3", "c7c5", "c2c4", "b8c6", "b1c3", "g8f6"] },
 
-  let timeLimitMs = null;
-  let timeLabel = "No time";
-  let whiteTimeMs = 0;
-  let blackTimeMs = 0;
-  let lastClockTick = 0;
-  let clockInterval = null;
-  let timedOutSide = 0;
+    // 2. French Defense
+    { side: -1, name: "French Defense", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1c3", "g8f6", "e4e5", "f6d7", "f2f4", "c7c5"] },
+    { side: -1, name: "French Defense", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "e4e5", "c7c5", "c2c3", "b8c6", "g1f3", "d8b6"] },
+    { side: -1, name: "French Defense", moves: ["e2e4", "e7e6", "d2d4", "d7d5", "b1d2", "g8f6", "e4e5", "f6d7", "f1d3", "c7c5"] },
+    { side: -1, name: "French Defense", moves: ["d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "c1g5", "f8e7"] },
+    { side: -1, name: "French Defense", moves: ["c2c4", "e7e6", "b1c3", "d7d5", "d2d4", "g8f6"] },
+    { side: -1, name: "French Defense", moves: ["g1f3", "d7d5", "g2g3", "g8f6", "f1g2", "e7e6"] },
 
-  let userTurnStartTime = 0;
-  let lastUserMoveMs = 1500;
-  let thinkDelayTimer = null;
+    // 3. Caro-Kann Defense
+    { side: -1, name: "Caro-Kann Defense", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "c8f5", "e4g3", "f5g6"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["e2e4", "c7c6", "d2d4", "d7d5", "e4e5", "c8f5", "g1f3", "e7e6", "f1e2", "c6c5"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["d2d4", "d7d5", "c2c4", "c7c6", "g1f3", "g8f6", "b1c3", "d5c4"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["c2c4", "c7c6", "g1f3", "d7d5", "e2e3", "g8f6"] },
+    { side: -1, name: "Caro-Kann Defense", moves: ["g1f3", "d7d5", "c2c4", "c7c6", "e2e3", "g8f6"] },
 
-  let selectedSq = null;
-  let legalMovesCache = [];
-  let lastMove = null;
-  let gameOver = true;
-  let gameStarted = false;
-  let opponentThinking = false;
-  let pendingPromotions = null;
-  let positionCounts = {};
-  let activeGameId = 0;
+    // 4. King's Indian Defense & Classical e5
+    { side: -1, name: "King's Indian & Classical", moves: ["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "e2e4", "d7d6", "g1f3", "e8g8"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["c2c4", "g8f6", "b1c3", "g7g6", "g2g3", "f8g7", "f1g2", "e8g8"] },
+    { side: -1, name: "King's Indian & Classical", moves: ["g1f3", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7"] },
 
-  let gameHistory = [];
-  let reviewMode = false;
-  let reviewIndex = 0;
-  let analysisReady = false;
-  let lastClockSaveAt = 0;
+    // 5. Nimzo-Indian & Petroff Defense
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8b4", "e2e3", "e8g8", "f1d3", "d7d5"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["d2d4", "g8f6", "c2c4", "e7e6", "g1f3", "d7d5", "b1c3", "f8e7"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["e2e4", "e7e5", "g1f3", "g8f6", "f3e5", "d7d6", "e5f3", "f6e4", "d2d4", "d6d5"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["c2c4", "e7e5", "b1c3", "g8f6", "g1f3", "b8c6"] },
+    { side: -1, name: "Nimzo-Indian & Petroff", moves: ["g1f3", "g8f6", "g2g3", "d7d5", "f1g2", "e7e6"] }
+  ];
 
-  // --- Session Storage Persistence ---
+  const OPENING_BOOK = Object.create(null);
 
-  function serializePos(p) {
+  function encodeMove(from, to, promo = 0, flag = 0) {
+    return from | (to << 6) | (promo << 12) | (flag << 15);
+  }
+
+  function squareName(sq) {
+    return FILES[sq & 7] + (8 - (sq >> 3));
+  }
+
+  function parseSquare(name) {
+    const file = FILES.indexOf(name[0]);
+    const rank = 8 - parseInt(name[1], 10);
+    return (rank << 3) | file;
+  }
+
+  function createInitialPosition() {
     return {
-      board: Array.from(p.board),
+      board: new Int8Array([
+        -4,-2,-3,-5,-6,-3,-2,-4,
+        -1,-1,-1,-1,-1,-1,-1,-1,
+         0, 0, 0, 0, 0, 0, 0, 0,
+         0, 0, 0, 0, 0, 0, 0, 0,
+         0, 0, 0, 0, 0, 0, 0, 0,
+         0, 0, 0, 0, 0, 0, 0, 0,
+         1, 1, 1, 1, 1, 1, 1, 1,
+         4, 2, 3, 5, 6, 3, 2, 4
+      ]),
+      turn: 1,
+      castling: 15,
+      ep: -1,
+      halfmove: 0,
+      fullmove: 1,
+      wKing: 60,
+      bKing: 4
+    };
+  }
+
+  function clonePosition(p) {
+    return {
+      board: new Int8Array(p.board),
       turn: p.turn,
       castling: p.castling,
       ep: p.ep,
@@ -120,1176 +257,949 @@
     };
   }
 
-  function deserializePos(raw) {
-    return {
-      board: new Int8Array(raw.board),
-      turn: raw.turn,
-      castling: raw.castling,
-      ep: raw.ep,
-      halfmove: raw.halfmove,
-      fullmove: raw.fullmove,
-      wKing: raw.wKing,
-      bKing: raw.bKing
-    };
+  function positionKey(p) {
+    return `${p.board.join(",")}|${p.turn}|${p.castling}|${p.ep}`;
   }
 
-  function saveSession() {
-    if (!gameStarted) return;
-    try {
-      const payload = {
-        v: 1,
-        gameStarted,
-        gameOver,
-        reviewMode,
-        reviewIndex,
-        analysisReady,
-        userSide,
-        opponentSide,
-        viewAsSide,
-        searchDepth,
-        difficultyLabel,
-        whitePoints,
-        blackPoints,
-        timeLimitMs,
-        timeLabel,
-        whiteTimeMs,
-        blackTimeMs,
-        timedOutSide,
-        lastUserMoveMs,
-        lastMove,
-        positionCounts,
-        pos: serializePos(pos),
-        gameHistory: gameHistory.map(entry => ({
-          move: entry.move,
-          san: entry.san,
-          moverSide: entry.moverSide,
-          pos: serializePos(entry.pos),
-          whitePoints: entry.whitePoints,
-          blackPoints: entry.blackPoints,
-          analysis: entry.analysis
-        }))
-      };
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(payload));
-      lastClockSaveAt = performance.now();
-    } catch {
-      // Ignore storage quota or sandbox restrictions
-    }
-  }
+  function isSquareAttacked(b, sq, bySide) {
+    const r = sq >> 3;
+    const c = sq & 7;
 
-  function clearSession() {
-    try {
-      sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      // Ignore storage restrictions
-    }
-  }
-
-  function restoreSession() {
-    try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
-      if (!raw) return false;
-
-      const data = JSON.parse(raw);
-      if (!data || data.v !== 1 || !data.gameStarted || !data.pos ||
-          !Array.isArray(data.pos.board) || data.pos.board.length !== 64 ||
-          !Array.isArray(data.gameHistory) || data.gameHistory.length === 0) {
-        return false;
+    if (bySide === 1) {
+      if (r < 7) {
+        if (c > 0 && b[sq + 7] === 1) return true;
+        if (c < 7 && b[sq + 9] === 1) return true;
       }
+    } else {
+      if (r > 0) {
+        if (c > 0 && b[sq - 9] === -1) return true;
+        if (c < 7 && b[sq - 7] === -1) return true;
+      }
+    }
 
-      activeGameId++;
-      stopPendingTurn();
-      stopClock();
-      G.cancelAnalysis();
+    const knight = bySide === 1 ? 2 : -2;
+    const kList = KNIGHT_ATTACKS[sq];
+    for (let i = 0; i < kList.length; i++) {
+      if (b[kList[i]] === knight) return true;
+    }
 
-      pos = deserializePos(data.pos);
-      userSide = data.userSide === -1 ? -1 : 1;
-      opponentSide = -userSide;
-      viewAsSide = data.viewAsSide === -1 ? -1 : 1;
-      searchDepth = data.searchDepth === 4 ? 4 : 2;
-      difficultyLabel = typeof data.difficultyLabel === "string" ? data.difficultyLabel : "Easy";
+    const king = bySide === 1 ? 6 : -6;
+    const gList = KING_ATTACKS[sq];
+    for (let i = 0; i < gList.length; i++) {
+      if (b[gList[i]] === king) return true;
+    }
 
-      whitePoints = Number(data.whitePoints) || 0;
-      blackPoints = Number(data.blackPoints) || 0;
-
-      timeLimitMs = data.timeLimitMs === null ? null : Number(data.timeLimitMs);
-      timeLabel = typeof data.timeLabel === "string" ? data.timeLabel : "No time";
-      whiteTimeMs = Number(data.whiteTimeMs) || 0;
-      blackTimeMs = Number(data.blackTimeMs) || 0;
-      timedOutSide = Number(data.timedOutSide) || 0;
-      lastUserMoveMs = Number(data.lastUserMoveMs) || 1500;
-
-      lastMove = data.lastMove !== undefined ? data.lastMove : null;
-      positionCounts = data.positionCounts && typeof data.positionCounts === "object"
-        ? data.positionCounts
-        : {};
-
-      gameHistory = data.gameHistory.map(entry => ({
-        move: entry.move,
-        san: entry.san,
-        moverSide: entry.moverSide,
-        pos: deserializePos(entry.pos),
-        whitePoints: Number(entry.whitePoints) || 0,
-        blackPoints: Number(entry.blackPoints) || 0,
-        analysis: entry.analysis || null
-      }));
-
-      gameStarted = true;
-      gameOver = Boolean(data.gameOver);
-      reviewMode = Boolean(data.reviewMode);
-      reviewIndex = Math.max(0, Math.min(gameHistory.length - 1, Number(data.reviewIndex) || 0));
-      analysisReady = Boolean(data.analysisReady);
-      selectedSq = null;
-      pendingPromotions = null;
-
-      legalMovesCache = G.generateLegalMoves(pos);
-
-      promoOverlay.classList.remove("open");
-      difficultyOverlay.classList.remove("open");
-      timeOverlay.classList.remove("open");
-
-      metaBadgeEl.textContent = `${difficultyLabel} • ${timeLabel}`;
-
-      if (gameOver) {
-        openPostGameAnalysis(true, reviewIndex);
-      } else {
-        analysisPanel.classList.remove("open");
-        clearArrows();
-        startClock();
-        updatePlayerBars();
-        updateStatus();
-        render();
-
-        if (pos.turn === opponentSide) {
-          triggerOpponentTurn();
-        } else {
-          userTurnStartTime = performance.now();
+    const bishop = bySide === 1 ? 3 : -3;
+    const queen = bySide === 1 ? 5 : -5;
+    for (let d = 0; d < 4; d++) {
+      const dr = DIAG_DIRS[d][0];
+      const dc = DIAG_DIRS[d][1];
+      let nr = r + dr;
+      let nc = c + dc;
+      while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+        const p = b[(nr << 3) | nc];
+        if (p !== 0) {
+          if (p === bishop || p === queen) return true;
+          break;
         }
-      }
-
-      return true;
-    } catch {
-      clearSession();
-      return false;
-    }
-  }
-
-  // --- Timers & Opponent Pacing ---
-
-  function stopPendingTurn() {
-    G.cancelSearch();
-    if (thinkDelayTimer) {
-      clearTimeout(thinkDelayTimer);
-      thinkDelayTimer = null;
-    }
-    opponentThinking = false;
-  }
-
-  function stopClock() {
-    if (clockInterval) {
-      clearInterval(clockInterval);
-      clockInterval = null;
-    }
-  }
-
-  function computeHumanThinkMs() {
-    if (timeLimitMs === null) return 0;
-
-    const botRemainingMs = opponentSide === 1 ? whiteTimeMs : blackTimeMs;
-    if (botRemainingMs <= 0) return 0;
-
-    if (botRemainingMs <= 3000) {
-      return Math.round(180 + Math.random() * 240);
-    }
-
-    if (botRemainingMs < 15000) {
-      const baseScramble = 240 + (botRemainingMs / 15000) * 650;
-      const userInfluence = Math.min(lastUserMoveMs, 1200);
-      const blended = baseScramble * 0.8 + userInfluence * 0.2;
-      const jitter = 0.72 + Math.random() * 0.56;
-      return Math.round(Math.min(1800, botRemainingMs * 0.22, blended * jitter));
-    }
-
-    const isBullet = timeLimitMs <= 60000;
-    const isBlitz = timeLimitMs <= 300000;
-
-    const divisor = isBullet ? 48 : isBlitz ? 52 : 58;
-    const minMoveMs = isBullet ? 320 : isBlitz ? 650 : 950;
-    const maxSingleMoveMs = isBullet ? 4200 : isBlitz ? 12000 : 20000;
-
-    let phaseMult = 1.0;
-    if (pos.fullmove <= 3) phaseMult = 0.45;
-    else if (pos.fullmove <= 6) phaseMult = 0.72;
-
-    if (legalMovesCache.length === 1) {
-      phaseMult *= 0.4;
-    }
-
-    const baseFromClock = (botRemainingMs / divisor) * phaseMult;
-    const clampedUserMs = Math.min(
-      lastUserMoveMs,
-      maxSingleMoveMs * 0.85,
-      botRemainingMs * 0.14
-    );
-    const blended = baseFromClock * 0.72 + clampedUserMs * 0.28;
-
-    const roll = Math.random();
-    let variance;
-    if (roll < 0.25) {
-      variance = 0.45 + Math.random() * 0.35;
-    } else if (
-      roll < 0.85 ||
-      legalMovesCache.length === 1 ||
-      botRemainingMs < timeLimitMs * 0.2
-    ) {
-      variance = 0.80 + Math.random() * 0.45;
-    } else {
-      variance = 1.35 + Math.random() * 0.65;
-    }
-
-    const target = blended * variance;
-    const ceiling = Math.min(maxSingleMoveMs, botRemainingMs * 0.20);
-    return Math.round(Math.max(minMoveMs, Math.min(target, ceiling)));
-  }
-
-  function formatClock(ms) {
-    if (!gameStarted) return "--:--";
-    if (timeLimitMs === null) return "No time";
-    const clamped = Math.max(0, ms);
-    if (clamped === 0) return "00:00";
-    if (clamped < 10000) {
-      const secs = Math.floor(clamped / 1000);
-      const tenths = Math.floor((clamped % 1000) / 100);
-      return `00:0${secs}.${tenths}`;
-    }
-    const totalSec = Math.ceil(clamped / 1000);
-    const mins = Math.floor(totalSec / 60);
-    const secs = totalSec % 60;
-    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-
-  function formatEval(evalWhite) {
-    const mateCutoff = G.MATE_SCORE - 500;
-    if (evalWhite > mateCutoff) {
-      const plies = Math.max(1, G.MATE_SCORE - evalWhite);
-      return `+M${Math.ceil(plies / 2)}`;
-    }
-    if (evalWhite < -mateCutoff) {
-      const plies = Math.max(1, G.MATE_SCORE + evalWhite);
-      return `-M${Math.ceil(plies / 2)}`;
-    }
-    const pawns = evalWhite / 100;
-    if (Math.abs(pawns) < 0.05) return "0.0";
-    return (pawns > 0 ? "+" : "") + pawns.toFixed(1);
-  }
-
-  function evalToBarPercent(evalWhite) {
-    const mateCutoff = G.MATE_SCORE - 500;
-    if (evalWhite > mateCutoff) return 98;
-    if (evalWhite < -mateCutoff) return 2;
-    const pct = 50 + 50 * (2 / (1 + Math.exp(-0.004 * evalWhite)) - 1);
-    return Math.max(4, Math.min(96, pct));
-  }
-
-  function tagCssClass(tag) {
-    if (!tag) return "tag-neutral";
-    return "tag-" + tag.toLowerCase();
-  }
-
-  function dotCssClass(tag) {
-    if (!tag) return "";
-    return "dot-" + tag.toLowerCase();
-  }
-
-  function getDisplaySnapshot() {
-    if (reviewMode && gameHistory[reviewIndex]) {
-      return gameHistory[reviewIndex];
-    }
-    return {
-      pos,
-      move: lastMove,
-      whitePoints,
-      blackPoints,
-      analysis: null
-    };
-  }
-
-  function updatePlayerBars() {
-    if (!gameStarted) {
-      opponentLabelEl.textContent = "Opponent";
-      userLabelEl.textContent = "You";
-      opponentPointsEl.textContent = "Points: 0";
-      userPointsEl.textContent = "Points: 0";
-      opponentClockEl.textContent = "--:--";
-      userClockEl.textContent = "--:--";
-      opponentBarEl.classList.remove("active");
-      userBarEl.classList.remove("active");
-      opponentClockEl.classList.remove("low-time");
-      userClockEl.classList.remove("low-time");
-      return;
-    }
-
-    const snap = getDisplaySnapshot();
-    const topSide = -viewAsSide;
-    const bottomSide = viewAsSide;
-
-    const topName = topSide === userSide ? "You" : "Opponent";
-    const bottomName = bottomSide === userSide ? "You" : "Opponent";
-    const topColor = topSide === 1 ? "White" : "Black";
-    const bottomColor = bottomSide === 1 ? "White" : "Black";
-
-    const topPts = topSide === 1 ? snap.whitePoints : snap.blackPoints;
-    const bottomPts = bottomSide === 1 ? snap.whitePoints : snap.blackPoints;
-
-    const topTime = topSide === 1 ? whiteTimeMs : blackTimeMs;
-    const bottomTime = bottomSide === 1 ? whiteTimeMs : blackTimeMs;
-
-    opponentLabelEl.textContent = `${topName} (${topColor})`;
-    userLabelEl.textContent = `${bottomName} (${bottomColor})`;
-
-    opponentPointsEl.textContent = `Points: ${topPts}`;
-    userPointsEl.textContent = `Points: ${bottomPts}`;
-
-    opponentClockEl.textContent = formatClock(topTime);
-    userClockEl.textContent = formatClock(bottomTime);
-
-    opponentBarEl.classList.toggle("active", !gameOver && pos.turn === topSide);
-    userBarEl.classList.toggle("active", !gameOver && pos.turn === bottomSide);
-
-    opponentClockEl.classList.toggle("low-time", timeLimitMs !== null && topTime <= 15000);
-    userClockEl.classList.toggle("low-time", timeLimitMs !== null && bottomTime <= 15000);
-  }
-
-  function syncClock() {
-    if (gameOver || timeLimitMs === null) return;
-    const now = performance.now();
-    const elapsed = now - lastClockTick;
-    lastClockTick = now;
-
-    if (pos.turn === 1) {
-      whiteTimeMs = Math.max(0, whiteTimeMs - elapsed);
-      if (whiteTimeMs === 0) {
-        handleTimeout(1);
-        return;
-      }
-    } else {
-      blackTimeMs = Math.max(0, blackTimeMs - elapsed);
-      if (blackTimeMs === 0) {
-        handleTimeout(-1);
-        return;
+        nr += dr;
+        nc += dc;
       }
     }
 
-    updatePlayerBars();
-    if (now - lastClockSaveAt >= 1000) {
-      saveSession();
-    }
-  }
-
-  function getOutcomeInfo() {
-    if (timedOutSide !== 0) {
-      const winner = timedOutSide === userSide ? "Opponent Wins" : "You Win!";
-      return { title: winner, reason: "Time out" };
-    }
-
-    const inCheck = G.isInCheck(pos, pos.turn);
-    if (legalMovesCache.length === 0) {
-      if (inCheck) {
-        const winner = -pos.turn === userSide ? "You Win!" : "Opponent Wins";
-        return { title: winner, reason: "Checkmate" };
+    const rook = bySide === 1 ? 4 : -4;
+    for (let d = 0; d < 4; d++) {
+      const dr = ORTHO_DIRS[d][0];
+      const dc = ORTHO_DIRS[d][1];
+      let nr = r + dr;
+      let nc = c + dc;
+      while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+        const p = b[(nr << 3) | nc];
+        if (p !== 0) {
+          if (p === rook || p === queen) return true;
+          break;
+        }
+        nr += dr;
+        nc += dc;
       }
-      return { title: "Draw", reason: "Stalemate" };
     }
 
-    if (pos.halfmove >= 100) return { title: "Draw", reason: "50-move rule" };
-    if (G.isInsufficientMaterial(pos.board)) return { title: "Draw", reason: "Insufficient material" };
-    if ((positionCounts[G.positionKey(pos)] || 0) >= 3) {
-      return { title: "Draw", reason: "Threefold repetition" };
-    }
-    return { title: "Game Over", reason: "" };
+    return false;
   }
 
-  function handleTimeout(flaggedSide) {
-    timedOutSide = flaggedSide;
-    gameOver = true;
-    stopPendingTurn();
-    stopClock();
-    pendingPromotions = null;
-    promoOverlay.classList.remove("open");
-    updatePlayerBars();
-    updateStatus();
-    openPostGameAnalysis(false);
-    saveSession();
+  function isInCheck(pos, side) {
+    const kSq = side === 1 ? pos.wKing : pos.bKing;
+    return isSquareAttacked(pos.board, kSq, -side);
   }
 
-  function startClock() {
-    stopClock();
-    if (timeLimitMs === null) return;
-    lastClockTick = performance.now();
-    clockInterval = setInterval(syncClock, 100);
-  }
-
-  function openDifficultyOverlay() {
-    activeGameId++;
-    stopPendingTurn();
-    stopClock();
-    G.cancelAnalysis();
-    clearSession();
-    gameStarted = false;
-    reviewMode = false;
-    analysisPanel.classList.remove("open");
-    clearArrows();
-    pendingPromotions = null;
-    promoOverlay.classList.remove("open");
-    timeOverlay.classList.remove("open");
-    difficultyOverlay.classList.add("open");
-  }
-
-  function selectDifficulty(depth, label) {
-    pendingDifficulty = { depth, label };
-    difficultyOverlay.classList.remove("open");
-    timeOverlay.classList.add("open");
-  }
-
-  function startNewGame(depth, label, limitMs, limitLabel) {
-    activeGameId++;
-    stopPendingTurn();
-    stopClock();
-    G.cancelAnalysis();
-
-    searchDepth = depth;
-    difficultyLabel = label;
-    timeLimitMs = limitMs;
-    timeLabel = limitLabel;
-
-    pos = G.createInitialPosition();
-    userSide = Math.random() < 0.5 ? 1 : -1;
-    opponentSide = -userSide;
-    viewAsSide = userSide;
-
-    whitePoints = 0;
-    blackPoints = 0;
-    whiteTimeMs = limitMs !== null ? limitMs : 0;
-    blackTimeMs = limitMs !== null ? limitMs : 0;
-    timedOutSide = 0;
-
-    if (limitMs === null) lastUserMoveMs = 0;
-    else if (limitMs <= 60000) lastUserMoveMs = 700;
-    else if (limitMs <= 300000) lastUserMoveMs = 1800;
-    else lastUserMoveMs = 2600;
-
-    userTurnStartTime = pos.turn === userSide ? performance.now() : 0;
-
-    selectedSq = null;
-    lastMove = null;
-    gameOver = false;
-    gameStarted = true;
-    reviewMode = false;
-    reviewIndex = 0;
-    analysisReady = false;
-    pendingPromotions = null;
-
-    promoOverlay.classList.remove("open");
-    difficultyOverlay.classList.remove("open");
-    timeOverlay.classList.remove("open");
-    analysisPanel.classList.remove("open");
-    clearArrows();
-
-    gameHistory = [{
-      move: null,
-      san: null,
-      moverSide: 0,
-      pos: G.clonePosition(pos),
-      whitePoints: 0,
-      blackPoints: 0,
-      analysis: { evalWhite: 0, tag: null, bestMove: null, bestMoveSan: null, cpLoss: 0, accuracy: 100 }
-    }];
-
-    positionCounts = {};
-    positionCounts[G.positionKey(pos)] = 1;
-    legalMovesCache = G.generateLegalMoves(pos);
-
-    metaBadgeEl.textContent = `${difficultyLabel} • ${timeLabel}`;
-    startClock();
-    updatePlayerBars();
-    updateStatus();
-    render();
-    saveSession();
-
-    if (pos.turn === opponentSide) {
-      triggerOpponentTurn();
-    }
-  }
-
-  function commitMove(move) {
-    syncClock();
-    if (gameOver) return;
-
-    const moverSide = pos.turn;
-    if (moverSide === userSide && userTurnStartTime > 0) {
-      lastUserMoveMs = Math.max(200, performance.now() - userTurnStartTime);
-    }
-
-    const san = G.moveToSan(pos, move, legalMovesCache);
-
+  function makeMove(pos, move, ply) {
+    const b = pos.board;
+    const from = move & 63;
     const to = (move >> 6) & 63;
+    const promo = (move >> 12) & 7;
     const flag = (move >> 15) & 3;
-    const captured = pos.board[to];
-    let gained = 0;
+    const side = pos.turn;
+    const piece = b[from];
+    const captured = b[to];
+
+    UNDO_CAP[ply] = captured;
+    UNDO_CASTLE[ply] = pos.castling;
+    UNDO_EP[ply] = pos.ep;
+    UNDO_HALF[ply] = pos.halfmove;
+    UNDO_FULL[ply] = pos.fullmove;
+    UNDO_WK[ply] = pos.wKing;
+    UNDO_BK[ply] = pos.bKing;
+
+    b[from] = 0;
+    b[to] = promo ? (side === 1 ? promo : -promo) : piece;
 
     if (flag === 1) {
-      gained = G.SCORE_POINTS[1];
-    } else if (captured !== 0) {
-      gained = G.SCORE_POINTS[captured > 0 ? captured : -captured];
+      b[to + (side === 1 ? 8 : -8)] = 0;
+    } else if (flag === 2) {
+      if (side === 1) { b[63] = 0; b[61] = 4; }
+      else            { b[7] = 0;  b[5] = -4; }
+    } else if (flag === 3) {
+      if (side === 1) { b[56] = 0; b[59] = 4; }
+      else            { b[0] = 0;  b[3] = -4; }
     }
 
-    if (moverSide === 1) whitePoints += gained;
-    else blackPoints += gained;
+    if (piece === 6) pos.wKing = to;
+    else if (piece === -6) pos.bKing = to;
 
-    G.makeMove(pos, move, 0);
-    lastMove = move;
-    selectedSq = null;
+    pos.castling &= CASTLE_MASK[from] & CASTLE_MASK[to];
 
-    gameHistory.push({
-      move,
-      san,
-      moverSide,
-      pos: G.clonePosition(pos),
-      whitePoints,
-      blackPoints,
-      analysis: null
-    });
+    if (piece === 1 && from - to === 16) pos.ep = to + 8;
+    else if (piece === -1 && to - from === 16) pos.ep = to - 8;
+    else pos.ep = -1;
 
-    const key = G.positionKey(pos);
-    positionCounts[key] = (positionCounts[key] || 0) + 1;
-    legalMovesCache = G.generateLegalMoves(pos);
-
-    checkGameEnd();
-    if (gameOver) {
-      stopClock();
-      updatePlayerBars();
-      updateStatus();
-      openPostGameAnalysis(false);
-      saveSession();
-      return;
-    }
-
-    updatePlayerBars();
-    updateStatus();
-    render();
-    saveSession();
-
-    if (pos.turn === opponentSide) {
-      triggerOpponentTurn();
+    if (piece === 1 || piece === -1 || captured !== 0 || flag === 1) {
+      pos.halfmove = 0;
     } else {
-      userTurnStartTime = performance.now();
+      pos.halfmove++;
     }
+
+    if (side === -1) pos.fullmove++;
+    pos.turn = -side;
   }
 
-  function finishOpponentTurn(move, expectedGameId) {
-    if (expectedGameId !== activeGameId || gameOver) return;
-    opponentThinking = false;
-    if (move !== null) {
-      commitMove(move);
-    } else {
-      checkGameEnd();
-      if (gameOver) {
-        stopClock();
-        updatePlayerBars();
-        updateStatus();
-        openPostGameAnalysis(false);
-        saveSession();
-      } else {
-        updatePlayerBars();
-        updateStatus();
-        render();
+  function unmakeMove(pos, move, ply) {
+    const b = pos.board;
+    const from = move & 63;
+    const to = (move >> 6) & 63;
+    const promo = (move >> 12) & 7;
+    const flag = (move >> 15) & 3;
+
+    pos.turn = -pos.turn;
+    const side = pos.turn;
+
+    b[from] = promo ? side : b[to];
+    b[to] = UNDO_CAP[ply];
+
+    if (flag === 1) {
+      b[to + (side === 1 ? 8 : -8)] = -side;
+    } else if (flag === 2) {
+      if (side === 1) { b[61] = 0; b[63] = 4; }
+      else            { b[5] = 0;  b[7] = -4; }
+    } else if (flag === 3) {
+      if (side === 1) { b[59] = 0; b[56] = 4; }
+      else            { b[3] = 0;  b[0] = -4; }
+    }
+
+    pos.castling = UNDO_CASTLE[ply];
+    pos.ep = UNDO_EP[ply];
+    pos.halfmove = UNDO_HALF[ply];
+    pos.fullmove = UNDO_FULL[ply];
+    pos.wKing = UNDO_WK[ply];
+    pos.bKing = UNDO_BK[ply];
+  }
+
+  function generatePseudoMoves(pos) {
+    const moves = [];
+    const b = pos.board;
+    const side = pos.turn;
+    const ep = pos.ep;
+
+    for (let sq = 0; sq < 64; sq++) {
+      const p = b[sq];
+      if (p === 0 || (side === 1 ? p < 0 : p > 0)) continue;
+
+      const r = sq >> 3;
+      const c = sq & 7;
+      const type = p > 0 ? p : -p;
+
+      if (type === 1) {
+        if (side === 1) {
+          const one = sq - 8;
+          if (b[one] === 0) {
+            if (r === 1) {
+              moves.push(encodeMove(sq, one, 5), encodeMove(sq, one, 4),
+                         encodeMove(sq, one, 3), encodeMove(sq, one, 2));
+            } else {
+              moves.push(encodeMove(sq, one));
+              if (r === 6 && b[sq - 16] === 0) moves.push(encodeMove(sq, sq - 16));
+            }
+          }
+          if (c > 0) {
+            const to = sq - 9;
+            if (b[to] < 0) {
+              if (r === 1) {
+                moves.push(encodeMove(sq, to, 5), encodeMove(sq, to, 4),
+                           encodeMove(sq, to, 3), encodeMove(sq, to, 2));
+              } else {
+                moves.push(encodeMove(sq, to));
+              }
+            } else if (to === ep) {
+              moves.push(encodeMove(sq, to, 0, 1));
+            }
+          }
+          if (c < 7) {
+            const to = sq - 7;
+            if (b[to] < 0) {
+              if (r === 1) {
+                moves.push(encodeMove(sq, to, 5), encodeMove(sq, to, 4),
+                           encodeMove(sq, to, 3), encodeMove(sq, to, 2));
+              } else {
+                moves.push(encodeMove(sq, to));
+              }
+            } else if (to === ep) {
+              moves.push(encodeMove(sq, to, 0, 1));
+            }
+          }
+        } else {
+          const one = sq + 8;
+          if (b[one] === 0) {
+            if (r === 6) {
+              moves.push(encodeMove(sq, one, 5), encodeMove(sq, one, 4),
+                         encodeMove(sq, one, 3), encodeMove(sq, one, 2));
+            } else {
+              moves.push(encodeMove(sq, one));
+              if (r === 1 && b[sq + 16] === 0) moves.push(encodeMove(sq, sq + 16));
+            }
+          }
+          if (c > 0) {
+            const to = sq + 7;
+            if (b[to] > 0) {
+              if (r === 6) {
+                moves.push(encodeMove(sq, to, 5), encodeMove(sq, to, 4),
+                           encodeMove(sq, to, 3), encodeMove(sq, to, 2));
+              } else {
+                moves.push(encodeMove(sq, to));
+              }
+            } else if (to === ep) {
+              moves.push(encodeMove(sq, to, 0, 1));
+            }
+          }
+          if (c < 7) {
+            const to = sq + 9;
+            if (b[to] > 0) {
+              if (r === 6) {
+                moves.push(encodeMove(sq, to, 5), encodeMove(sq, to, 4),
+                           encodeMove(sq, to, 3), encodeMove(sq, to, 2));
+              } else {
+                moves.push(encodeMove(sq, to));
+              }
+            } else if (to === ep) {
+              moves.push(encodeMove(sq, to, 0, 1));
+            }
+          }
+        }
+      } else if (type === 2) {
+        const list = KNIGHT_ATTACKS[sq];
+        for (let i = 0; i < list.length; i++) {
+          const to = list[i];
+          if (b[to] * side <= 0) moves.push(encodeMove(sq, to));
+        }
+      } else if (type === 3 || type === 4 || type === 5) {
+        if (type !== 4) {
+          for (let d = 0; d < 4; d++) {
+            const dr = DIAG_DIRS[d][0];
+            const dc = DIAG_DIRS[d][1];
+            let nr = r + dr;
+            let nc = c + dc;
+            while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+              const to = (nr << 3) | nc;
+              const target = b[to];
+              if (target === 0) {
+                moves.push(encodeMove(sq, to));
+              } else {
+                if (target * side < 0) moves.push(encodeMove(sq, to));
+                break;
+              }
+              nr += dr;
+              nc += dc;
+            }
+          }
+        }
+        if (type !== 3) {
+          for (let d = 0; d < 4; d++) {
+            const dr = ORTHO_DIRS[d][0];
+            const dc = ORTHO_DIRS[d][1];
+            let nr = r + dr;
+            let nc = c + dc;
+            while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+              const to = (nr << 3) | nc;
+              const target = b[to];
+              if (target === 0) {
+                moves.push(encodeMove(sq, to));
+              } else {
+                if (target * side < 0) moves.push(encodeMove(sq, to));
+                break;
+              }
+              nr += dr;
+              nc += dc;
+            }
+          }
+        }
+      } else if (type === 6) {
+        const list = KING_ATTACKS[sq];
+        for (let i = 0; i < list.length; i++) {
+          const to = list[i];
+          if (b[to] * side <= 0) moves.push(encodeMove(sq, to));
+        }
+
+        if (side === 1 && sq === 60) {
+          if ((pos.castling & 1) && b[61] === 0 && b[62] === 0 && b[63] === 4 &&
+              !isSquareAttacked(b, 60, -1) && !isSquareAttacked(b, 61, -1) &&
+              !isSquareAttacked(b, 62, -1)) {
+            moves.push(encodeMove(60, 62, 0, 2));
+          }
+          if ((pos.castling & 2) && b[57] === 0 && b[58] === 0 && b[59] === 0 && b[56] === 4 &&
+              !isSquareAttacked(b, 60, -1) && !isSquareAttacked(b, 59, -1) &&
+              !isSquareAttacked(b, 58, -1)) {
+            moves.push(encodeMove(60, 58, 0, 3));
+          }
+        } else if (side === -1 && sq === 4) {
+          if ((pos.castling & 4) && b[5] === 0 && b[6] === 0 && b[7] === -4 &&
+              !isSquareAttacked(b, 4, 1) && !isSquareAttacked(b, 5, 1) &&
+              !isSquareAttacked(b, 6, 1)) {
+            moves.push(encodeMove(4, 6, 0, 2));
+          }
+          if ((pos.castling & 8) && b[1] === 0 && b[2] === 0 && b[3] === 0 && b[0] === -4 &&
+              !isSquareAttacked(b, 4, 1) && !isSquareAttacked(b, 3, 1) &&
+              !isSquareAttacked(b, 2, 1)) {
+            moves.push(encodeMove(4, 2, 0, 3));
+          }
+        }
       }
     }
+
+    return moves;
   }
 
-  function triggerOpponentTurn() {
-    const currentGameId = activeGameId;
-    const turnStart = performance.now();
-    const targetThinkMs = computeHumanThinkMs();
+  function generateLegalMoves(pos) {
+    const pseudo = generatePseudoMoves(pos);
+    const legal = [];
+    const side = pos.turn;
 
-    opponentThinking = true;
-    updateStatus();
-
-    const snapshot = { ...positionCounts };
-    G.chooseMoveAsync(pos, searchDepth, snapshot, (move) => {
-      if (currentGameId !== activeGameId || gameOver) return;
-
-      const elapsed = performance.now() - turnStart;
-      const remainingWait = Math.max(0, targetThinkMs - elapsed);
-
-      if (remainingWait <= 0) {
-        finishOpponentTurn(move, currentGameId);
-      } else {
-        thinkDelayTimer = setTimeout(() => {
-          thinkDelayTimer = null;
-          finishOpponentTurn(move, currentGameId);
-        }, remainingWait);
+    for (let i = 0; i < pseudo.length; i++) {
+      const m = pseudo[i];
+      makeMove(pos, m, 18);
+      const kSq = side === 1 ? pos.wKing : pos.bKing;
+      if (!isSquareAttacked(pos.board, kSq, -side)) {
+        legal.push(m);
       }
+      unmakeMove(pos, m, 18);
+    }
+    return legal;
+  }
+
+  function uciToMove(pos, uci) {
+    const from = parseSquare(uci.slice(0, 2));
+    const to = parseSquare(uci.slice(2, 4));
+    const legal = generateLegalMoves(pos);
+    for (let i = 0; i < legal.length; i++) {
+      const m = legal[i];
+      if ((m & 63) === from && ((m >> 6) & 63) === to) {
+        return m;
+      }
+    }
+    return 0;
+  }
+
+  (function buildOpeningBook() {
+    for (let i = 0; i < OPENING_LINES.length; i++) {
+      const line = OPENING_LINES[i];
+      const pos = createInitialPosition();
+
+      for (let j = 0; j < line.moves.length; j++) {
+        const move = uciToMove(pos, line.moves[j]);
+        if (!move) break;
+
+        if (pos.turn === line.side) {
+          const key = positionKey(pos);
+          if (!OPENING_BOOK[key]) OPENING_BOOK[key] = [];
+          const exists = OPENING_BOOK[key].some(
+            entry => entry.move === move && entry.name === line.name
+          );
+          if (!exists) {
+            OPENING_BOOK[key].push({ move, name: line.name });
+          }
+        }
+
+        makeMove(pos, move, 22);
+      }
+    }
+  })();
+
+  function pickOpeningMove(pos, legalMoves) {
+    const key = positionKey(pos);
+    const entries = OPENING_BOOK[key];
+    if (!entries || entries.length === 0) return null;
+
+    // Reset strategy at the start of a new game
+    if (pos.fullmove === 1) {
+      activeOpeningStrategy = null;
+    }
+
+    // Filter to legal moves only
+    const valid = entries.filter(e => legalMoves.indexOf(e.move) !== -1);
+    if (valid.length === 0) return null;
+
+    // Pick a random strategy if none is active yet
+    if (!activeOpeningStrategy) {
+      const strategies = [];
+      for (let i = 0; i < valid.length; i++) {
+        if (strategies.indexOf(valid[i].name) === -1) {
+          strategies.push(valid[i].name);
+        }
+      }
+      activeOpeningStrategy = strategies[Math.floor(Math.random() * strategies.length)];
+    }
+
+    // Prefer moves belonging to the chosen strategy
+    const matching = valid.filter(e => e.name === activeOpeningStrategy);
+    const pool = matching.length > 0 ? matching : valid;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    return chosen.move;
+  }
+
+  function hasAnyLegalMove(pos, ply) {
+    const pseudo = generatePseudoMoves(pos);
+    const side = pos.turn;
+
+    for (let i = 0; i < pseudo.length; i++) {
+      const m = pseudo[i];
+      makeMove(pos, m, ply);
+      const kSq = side === 1 ? pos.wKing : pos.bKing;
+      const safe = !isSquareAttacked(pos.board, kSq, -side);
+      unmakeMove(pos, m, ply);
+      if (safe) return true;
+    }
+    return false;
+  }
+
+  function moveToSan(posBefore, move, legalMoves) {
+    const from = move & 63;
+    const to = (move >> 6) & 63;
+    const promo = (move >> 12) & 7;
+    const flag = (move >> 15) & 3;
+    const piece = posBefore.board[from];
+    const type = piece > 0 ? piece : -piece;
+    const isCapture = posBefore.board[to] !== 0 || flag === 1;
+
+    let text = "";
+    if (flag === 2) {
+      text = "O-O";
+    } else if (flag === 3) {
+      text = "O-O-O";
+    } else if (type === 1) {
+      if (isCapture) text = FILES[from & 7] + "x" + squareName(to);
+      else text = squareName(to);
+      if (promo) text += "=" + PIECE_LETTERS[promo];
+    } else {
+      text = PIECE_LETTERS[type];
+      const moves = legalMoves || generateLegalMoves(posBefore);
+      const others = [];
+      for (let i = 0; i < moves.length; i++) {
+        const om = moves[i];
+        const oFrom = om & 63;
+        const oTo = (om >> 6) & 63;
+        if (oFrom !== from && oTo === to && posBefore.board[oFrom] === piece) {
+          others.push(oFrom);
+        }
+      }
+      if (others.length > 0) {
+        let sameFile = false;
+        let sameRank = false;
+        for (let i = 0; i < others.length; i++) {
+          if ((others[i] & 7) === (from & 7)) sameFile = true;
+          if ((others[i] >> 3) === (from >> 3)) sameRank = true;
+        }
+        if (!sameFile) text += FILES[from & 7];
+        else if (!sameRank) text += String(8 - (from >> 3));
+        else text += squareName(from);
+      }
+      if (isCapture) text += "x";
+      text += squareName(to);
+    }
+
+    const scratch = clonePosition(posBefore);
+    makeMove(scratch, move, 20);
+    if (isInCheck(scratch, scratch.turn)) {
+      text += hasAnyLegalMove(scratch, 21) ? "+" : "#";
+    }
+    return text;
+  }
+
+  function isInsufficientMaterial(b) {
+    let minorCount = 0;
+    let firstType = 0;
+    let firstColor = 0;
+
+    for (let sq = 0; sq < 64; sq++) {
+      const p = b[sq];
+      if (p === 0) continue;
+      const t = p > 0 ? p : -p;
+      if (t === 1 || t === 4 || t === 5) return false;
+      if (t === 2 || t === 3) {
+        minorCount++;
+        if (minorCount === 1) {
+          firstType = t;
+          firstColor = ((sq >> 3) + (sq & 7)) & 1;
+        } else if (minorCount === 2) {
+          const sqColor = ((sq >> 3) + (sq & 7)) & 1;
+          if (!(firstType === 3 && t === 3 && firstColor === sqColor)) return false;
+        } else {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function evaluate(pos) {
+    const b = pos.board;
+    let score = 0;
+
+    for (let sq = 0; sq < 64; sq++) {
+      const p = b[sq];
+      if (p === 0) continue;
+      if (p > 0) {
+        score += PIECE_VALUES[p] + PST[p][sq];
+      } else {
+        const t = -p;
+        score -= PIECE_VALUES[t] + PST[t][sq ^ 56];
+      }
+    }
+    return pos.turn === 1 ? score : -score;
+  }
+
+  function negamax(pos, depth, alpha, beta, ply, deadline) {
+    if (depth === 0) {
+      const myKing = pos.turn === 1 ? pos.wKing : pos.bKing;
+      if (isSquareAttacked(pos.board, myKing, -pos.turn) && !hasAnyLegalMove(pos, ply)) {
+        return -MATE_SCORE + ply;
+      }
+      return evaluate(pos);
+    }
+
+    if ((nodesSearched & 255) === 0 && performance.now() > deadline) {
+      searchAborted = true;
+      return 0;
+    }
+    nodesSearched++;
+
+    const moves = generatePseudoMoves(pos);
+    const count = moves.length;
+    const scores = new Int32Array(count);
+    const b = pos.board;
+    const killer = KILLER_MOVES[ply];
+
+    for (let i = 0; i < count; i++) {
+      const m = moves[i];
+      const from = m & 63;
+      const to = (m >> 6) & 63;
+      const promo = (m >> 12) & 7;
+      const flag = (m >> 15) & 3;
+      const victim = b[to] > 0 ? b[to] : -b[to];
+      let s = 0;
+
+      if (promo) s += 8000 + PIECE_VALUES[promo];
+      if (victim) {
+        const attacker = b[from] > 0 ? b[from] : -b[from];
+        s += 10000 + PIECE_VALUES[victim] * 10 - PIECE_VALUES[attacker];
+      } else if (flag === 1) {
+        s += 10900;
+      } else if (m === killer) {
+        s += 5000;
+      }
+      scores[i] = s;
+    }
+
+    let legalCount = 0;
+    let best = -INF;
+    const side = pos.turn;
+
+    for (let i = 0; i < count; i++) {
+      let bestIdx = i;
+      let bestVal = scores[i];
+      for (let j = i + 1; j < count; j++) {
+        if (scores[j] > bestVal) {
+          bestVal = scores[j];
+          bestIdx = j;
+        }
+      }
+      if (bestIdx !== i) {
+        const tm = moves[i]; moves[i] = moves[bestIdx]; moves[bestIdx] = tm;
+        const ts = scores[i]; scores[i] = scores[bestIdx]; scores[bestIdx] = ts;
+      }
+
+      const move = moves[i];
+      makeMove(pos, move, ply);
+
+      const myKing = side === 1 ? pos.wKing : pos.bKing;
+      if (isSquareAttacked(pos.board, myKing, -side)) {
+        unmakeMove(pos, move, ply);
+        continue;
+      }
+
+      legalCount++;
+      const score = -negamax(pos, depth - 1, -beta, -alpha, ply + 1, deadline);
+      unmakeMove(pos, move, ply);
+
+      if (searchAborted) return 0;
+
+      if (score > best) best = score;
+      if (score > alpha) {
+        alpha = score;
+        if (alpha >= beta) {
+          if (b[(move >> 6) & 63] === 0 && ((move >> 12) & 7) === 0) {
+            KILLER_MOVES[ply] = move;
+          }
+          break;
+        }
+      }
+    }
+
+    if (legalCount === 0) {
+      const myKing = side === 1 ? pos.wKing : pos.bKing;
+      if (isSquareAttacked(pos.board, myKing, -side)) {
+        return -MATE_SCORE + ply;
+      }
+      return 0;
+    }
+
+    return best;
+  }
+
+  function orderRootMoves(board, moves) {
+    return moves.slice().sort((a, b) => {
+      const toA = (a >> 6) & 63;
+      const toB = (b >> 6) & 63;
+      const vA = board[toA] > 0 ? board[toA] : -board[toA];
+      const vB = board[toB] > 0 ? board[toB] : -board[toB];
+      const pA = ((a >> 12) & 7) ? 8000 : 0;
+      const pB = ((b >> 12) & 7) ? 8000 : 0;
+      const sA = pA + (vA ? PIECE_VALUES[vA] * 10 : 0);
+      const sB = pB + (vB ? PIECE_VALUES[vB] * 10 : 0);
+      return sB - sA;
     });
   }
 
-  function checkGameEnd() {
-    if (legalMovesCache.length === 0) {
-      gameOver = true;
-      return;
-    }
-    if (pos.halfmove >= 100 ||
-        G.isInsufficientMaterial(pos.board) ||
-        (positionCounts[G.positionKey(pos)] || 0) >= 3) {
-      gameOver = true;
+  function cancelSearch() {
+    searchToken++;
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
     }
   }
 
-  function updateStatus() {
-    if (!gameStarted) {
-      statusTextEl.textContent = "Ready";
+  function chooseMoveAsync(sourcePos, targetDepth, countsSnapshot, onComplete) {
+    cancelSearch();
+    const token = searchToken;
+    const searchPos = clonePosition(sourcePos);
+    const rootMoves = generateLegalMoves(searchPos);
+
+    if (rootMoves.length === 0) {
+      onComplete(null);
+      return;
+    }
+    if (rootMoves.length === 1) {
+      onComplete(rootMoves[0]);
       return;
     }
 
-    if (gameOver) {
-      const outcome = getOutcomeInfo();
-      statusTextEl.textContent = outcome.reason
-        ? `${outcome.reason} — ${outcome.title}`
-        : outcome.title;
+    // Check world-class opening book first
+    const bookMove = pickOpeningMove(searchPos, rootMoves);
+    if (bookMove) {
+      searchTimer = setTimeout(() => {
+        if (token !== searchToken) return;
+        searchTimer = null;
+        onComplete(bookMove);
+      }, 120);
       return;
     }
 
-    const turnName = pos.turn === 1 ? "White" : "Black";
-    const inCheck = G.isInCheck(pos, pos.turn);
+    KILLER_MOVES.fill(0);
 
-    if (pos.turn === userSide) {
-      statusTextEl.textContent = inCheck ? `Your turn (${turnName}) — Check!` : `Your turn (${turnName})`;
+    const runPass = (movesList, passDepth, doneCallback) => {
+      let idx = 0;
+      let bestScore = -INF;
+      let bestMoves = [];
+      const scored = [];
+
+      const step = () => {
+        if (token !== searchToken) return;
+
+        const sliceStart = performance.now();
+        const moveDeadline = sliceStart + 140;
+
+        while (idx < movesList.length) {
+          const m = movesList[idx];
+          makeMove(searchPos, m, 0);
+
+          let score = 0;
+          searchAborted = false;
+          nodesSearched = 0;
+
+          const key = positionKey(searchPos);
+          if ((countsSnapshot[key] || 0) >= 2 ||
+              searchPos.halfmove >= 100 ||
+              isInsufficientMaterial(searchPos.board)) {
+            score = 0;
+          } else {
+            const rootAlpha = bestScore === -INF ? -INF : bestScore - 1;
+            score = -negamax(searchPos, passDepth - 1, -INF, -rootAlpha, 1, moveDeadline);
+          }
+
+          unmakeMove(searchPos, m, 0);
+
+          if (!searchAborted) {
+            scored.push({ move: m, score });
+            if (score > bestScore) {
+              bestScore = score;
+              bestMoves = [m];
+            } else if (score === bestScore) {
+              bestMoves.push(m);
+            }
+          } else {
+            scored.push({ move: m, score: -INF });
+          }
+
+          idx++;
+          if (performance.now() - sliceStart >= 25) break;
+        }
+
+        if (idx < movesList.length) {
+          searchTimer = setTimeout(step, 0);
+        } else {
+          searchTimer = null;
+          doneCallback(bestMoves, scored);
+        }
+      };
+
+      searchTimer = setTimeout(step, 0);
+    };
+
+    if (targetDepth <= 2) {
+      runPass(rootMoves, targetDepth, (bestMoves) => {
+        if (token !== searchToken) return;
+        const pick = bestMoves.length > 0
+          ? bestMoves[Math.floor(Math.random() * bestMoves.length)]
+          : rootMoves[0];
+        onComplete(pick);
+      });
     } else {
-      statusTextEl.textContent = inCheck ? `Opponent's turn (${turnName}) — Check!` : `Opponent's turn (${turnName})`;
+      runPass(rootMoves, 2, (fallbackMoves, scored) => {
+        if (token !== searchToken) return;
+        scored.sort((a, b) => b.score - a.score);
+        const ordered = scored.map(item => item.move);
+
+        runPass(ordered, targetDepth, (bestMoves) => {
+          if (token !== searchToken) return;
+          const pool = bestMoves.length > 0 ? bestMoves : fallbackMoves;
+          const pick = pool.length > 0
+            ? pool[Math.floor(Math.random() * pool.length)]
+            : ordered[0];
+          onComplete(pick);
+        });
+      });
     }
   }
 
-  // --- Post-Game Analysis & Step-by-Step Review ---
-
-  function clearArrows() {
-    arrowLayerEl.innerHTML = "";
-  }
-
-  function drawBestMoveArrow(fromSq, toSq) {
-    clearArrows();
-    if (fromSq === null || toSq === null || fromSq === toSq) return;
-
-    const r1 = fromSq >> 3;
-    const c1 = fromSq & 7;
-    const r2 = toSq >> 3;
-    const c2 = toSq & 7;
-
-    const vr1 = viewAsSide === 1 ? r1 : 7 - r1;
-    const vc1 = viewAsSide === 1 ? c1 : 7 - c1;
-    const vr2 = viewAsSide === 1 ? r2 : 7 - r2;
-    const vc2 = viewAsSide === 1 ? c2 : 7 - c2;
-
-    const x1 = vc1 * 100 + 50;
-    const y1 = vr1 * 100 + 50;
-    const x2 = vc2 * 100 + 50;
-    const y2 = vr2 * 100 + 50;
-
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1) return;
-
-    const ux = dx / dist;
-    const uy = dy / dist;
-    const startX = x1 + ux * 18;
-    const startY = y1 + uy * 18;
-    const tipX = x2 - ux * 10;
-    const tipY = y2 - uy * 10;
-    const shaftEndX = tipX - ux * 24;
-    const shaftEndY = tipY - uy * 24;
-
-    const perpX = -uy;
-    const perpY = ux;
-    const headBase1X = shaftEndX + perpX * 18;
-    const headBase1Y = shaftEndY + perpY * 18;
-    const headBase2X = shaftEndX - perpX * 18;
-    const headBase2Y = shaftEndY - perpY * 18;
-
-    arrowLayerEl.innerHTML = `
-      <line x1="${startX}" y1="${startY}" x2="${shaftEndX}" y2="${shaftEndY}"
-            stroke="rgba(129, 182, 76, 0.85)" stroke-width="15" stroke-linecap="round" />
-      <polygon points="${tipX},${tipY} ${headBase1X},${headBase1Y} ${headBase2X},${headBase2Y}"
-               fill="rgba(129, 182, 76, 0.92)" />
-    `;
-  }
-
-  function summarizeSide(side) {
-    let sumAcc = 0;
-    let count = 0;
-    const counts = { Best: 0, Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0 };
-
-    for (let i = 1; i < gameHistory.length; i++) {
-      const entry = gameHistory[i];
-      if (entry.moverSide !== side || !entry.analysis) continue;
-      count++;
-      sumAcc += entry.analysis.accuracy;
-      if (entry.analysis.tag === "Forced") counts.Best++;
-      else if (counts[entry.analysis.tag] !== undefined) counts[entry.analysis.tag]++;
+  function classifyMove(bestScore, playedScore, isSameMove, isForced) {
+    if (isForced) {
+      return { tag: "Forced", cpLoss: 0, accuracy: 100 };
     }
+
+    const mateCutoff = MATE_SCORE - 500;
+    let cpLoss = 0;
+
+    if (isSameMove) {
+      cpLoss = 0;
+    } else if (bestScore > mateCutoff && playedScore > mateCutoff) {
+      cpLoss = 0;
+    } else if (bestScore < -mateCutoff && playedScore < -mateCutoff) {
+      cpLoss = 0;
+    } else if (bestScore > mateCutoff && playedScore <= mateCutoff) {
+      cpLoss = playedScore >= 600 ? 150 : 380;
+    } else if (playedScore < -mateCutoff && bestScore >= -mateCutoff) {
+      cpLoss = 550;
+    } else {
+      cpLoss = Math.max(0, bestScore - playedScore);
+    }
+
+    let tag;
+    if (isSameMove || cpLoss <= 18) tag = "Best";
+    else if (cpLoss <= 55) tag = "Good";
+    else if (cpLoss <= 125) tag = "Inaccuracy";
+    else if (cpLoss <= 260) tag = "Mistake";
+    else tag = "Blunder";
+
+    const accuracy = Math.max(0, Math.min(100, 100 * Math.exp(-0.0036 * Math.min(cpLoss, 700))));
+    return { tag, cpLoss, accuracy };
+  }
+
+  function evaluateSinglePly(posBefore, playedMove, depth, deadline) {
+    const pos = clonePosition(posBefore);
+    const mover = pos.turn;
+    const legalMoves = generateLegalMoves(pos);
+
+    if (legalMoves.length <= 1) {
+      makeMove(pos, playedMove, 0);
+      searchAborted = false;
+      nodesSearched = 0;
+      const playedScore = -negamax(pos, Math.max(1, depth - 1), -INF, INF, 1, deadline);
+      unmakeMove(pos, playedMove, 0);
+      if (searchAborted) return null;
+
+      const evalWhite = mover === 1 ? playedScore : -playedScore;
+      const cls = classifyMove(playedScore, playedScore, true, true);
+      return {
+        evalWhite,
+        bestMove: playedMove,
+        bestMoveSan: moveToSan(posBefore, playedMove, legalMoves),
+        cpLoss: cls.cpLoss,
+        tag: cls.tag,
+        accuracy: cls.accuracy
+      };
+    }
+
+    KILLER_MOVES.fill(0);
+    searchAborted = false;
+    nodesSearched = 0;
+
+    makeMove(pos, playedMove, 0);
+    const playedScore = -negamax(pos, depth - 1, -INF, INF, 1, deadline);
+    unmakeMove(pos, playedMove, 0);
+    if (searchAborted) return null;
+
+    let bestScore = playedScore;
+    let bestMove = playedMove;
+    const ordered = orderRootMoves(pos.board, legalMoves);
+
+    for (let i = 0; i < ordered.length; i++) {
+      const m = ordered[i];
+      if (m === playedMove) continue;
+
+      makeMove(pos, m, 0);
+      const score = -negamax(pos, depth - 1, -INF, -bestScore, 1, deadline);
+      unmakeMove(pos, m, 0);
+
+      if (searchAborted) return null;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMove = m;
+      }
+    }
+
+    const evalWhite = mover === 1 ? playedScore : -playedScore;
+    const cls = classifyMove(bestScore, playedScore, bestMove === playedMove, false);
 
     return {
-      count,
-      accuracy: count > 0 ? (sumAcc / count).toFixed(1) : "--",
-      counts
+      evalWhite,
+      bestMove,
+      bestMoveSan: moveToSan(posBefore, bestMove, legalMoves),
+      cpLoss: cls.cpLoss,
+      tag: cls.tag,
+      accuracy: cls.accuracy
     };
   }
 
-  function renderCountPills(container, counts) {
-    container.innerHTML = "";
-    const items = [
-      { label: "Best", val: counts.Best, color: "#81b64c" },
-      { label: "Inacc", val: counts.Inaccuracy, color: "#f0c15c" },
-      { label: "Mist", val: counts.Mistake, color: "#e6912c" },
-      { label: "Blun", val: counts.Blunder, color: "#ca3431" }
-    ];
-    for (let i = 0; i < items.length; i++) {
-      const span = document.createElement("span");
-      span.className = "count-pill";
-      span.style.borderLeft = `3px solid ${items[i].color}`;
-      span.textContent = `${items[i].label} ${items[i].val}`;
-      container.appendChild(span);
+  function cancelAnalysis() {
+    analysisToken++;
+    if (analysisTimer) {
+      clearTimeout(analysisTimer);
+      analysisTimer = null;
     }
   }
 
-  function updateAccuracySummary() {
-    const userColorName = userSide === 1 ? "White" : "Black";
-    const oppColorName = opponentSide === 1 ? "White" : "Black";
+  function analyzeGameAsync(history, onProgress, onComplete) {
+    cancelAnalysis();
+    const token = analysisToken;
+    const total = Math.max(0, history.length - 1);
 
-    accUserLabelEl.textContent = `You (${userColorName})`;
-    accOppLabelEl.textContent = `Opponent (${oppColorName})`;
-
-    const uSum = summarizeSide(userSide);
-    const oSum = summarizeSide(opponentSide);
-
-    accUserValEl.textContent = uSum.count > 0 ? `${uSum.accuracy}%` : "--";
-    accOppValEl.textContent = oSum.count > 0 ? `${oSum.accuracy}%` : "--";
-
-    renderCountPills(accUserCountsEl, uSum.counts);
-    renderCountPills(accOppCountsEl, oSum.counts);
-  }
-
-  function renderMoveList() {
-    const prevScrollTop = moveListEl.scrollTop;
-    moveListEl.innerHTML = "";
-
-    if (gameHistory.length <= 1) {
-      const empty = document.createElement("div");
-      empty.className = "move-empty";
-      empty.textContent = "No moves were played.";
-      moveListEl.appendChild(empty);
+    if (total === 0) {
+      onComplete();
       return;
     }
 
-    const fragment = document.createDocumentFragment();
-    for (let i = 1; i < gameHistory.length; i += 2) {
-      const moveNum = Math.ceil(i / 2);
-      const row = document.createElement("div");
-      row.className = "move-row";
+    let plyIdx = 1;
 
-      const numEl = document.createElement("span");
-      numEl.className = "move-num";
-      numEl.textContent = `${moveNum}.`;
-      row.appendChild(numEl);
+    const step = () => {
+      if (token !== analysisToken) return;
+      const sliceStart = performance.now();
 
-      row.appendChild(createMoveChip(i));
-      if (i + 1 < gameHistory.length) {
-        row.appendChild(createMoveChip(i + 1));
+      while (plyIdx <= total) {
+        const entry = history[plyIdx];
+        if (!entry.analysis) {
+          const posBefore = history[plyIdx - 1].pos;
+
+          let result = evaluateSinglePly(posBefore, entry.move, 3, sliceStart + 45);
+          if (!result) {
+            result = evaluateSinglePly(posBefore, entry.move, 2, performance.now() + 60);
+          }
+          if (!result) {
+            const fallbackEval = evaluate(entry.pos);
+            const evalWhite = entry.pos.turn === 1 ? fallbackEval : -fallbackEval;
+            result = {
+              evalWhite,
+              bestMove: entry.move,
+              bestMoveSan: entry.san,
+              cpLoss: 0,
+              tag: "Good",
+              accuracy: 85
+            };
+          }
+
+          entry.analysis = result;
+        }
+        plyIdx++;
+
+        if (performance.now() - sliceStart >= 22) break;
+      }
+
+      onProgress(plyIdx - 1, total);
+
+      if (plyIdx <= total) {
+        analysisTimer = setTimeout(step, 0);
       } else {
-        row.appendChild(document.createElement("span"));
+        analysisTimer = null;
+        onComplete();
       }
+    };
 
-      fragment.appendChild(row);
-    }
-
-    moveListEl.appendChild(fragment);
-    moveListEl.scrollTop = prevScrollTop;
-
-    const activeChip = moveListEl.querySelector(".move-chip.active");
-    if (activeChip) {
-      const listRect = moveListEl.getBoundingClientRect();
-      const chipRect = activeChip.getBoundingClientRect();
-      if (chipRect.top < listRect.top) {
-        moveListEl.scrollTop -= listRect.top - chipRect.top;
-      } else if (chipRect.bottom > listRect.bottom) {
-        moveListEl.scrollTop += chipRect.bottom - listRect.bottom;
-      }
-    }
+    analysisTimer = setTimeout(step, 0);
   }
 
-  function createMoveChip(plyIdx) {
-    const entry = gameHistory[plyIdx];
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `move-chip${plyIdx === reviewIndex ? " active" : ""}`;
-
-    const label = document.createElement("span");
-    label.textContent = entry.san;
-    btn.appendChild(label);
-
-    if (entry.analysis && entry.analysis.tag) {
-      const dot = document.createElement("span");
-      dot.className = `move-dot ${dotCssClass(entry.analysis.tag)}`;
-      dot.title = entry.analysis.tag;
-      btn.appendChild(dot);
-    }
-
-    btn.addEventListener("click", () => goToPly(plyIdx, true));
-    return btn;
-  }
-
-  function updateReviewStepUI() {
-    const maxPly = gameHistory.length - 1;
-    firstBtn.disabled = reviewIndex <= 0;
-    prevBtn.disabled = reviewIndex <= 0;
-    nextBtn.disabled = reviewIndex >= maxPly;
-    lastBtn.disabled = reviewIndex >= maxPly;
-
-    const entry = gameHistory[reviewIndex];
-
-    if (reviewIndex === 0 || !entry) {
-      evalFillEl.style.width = "50%";
-      evalScoreEl.textContent = "0.0";
-      coachBadgeEl.className = "coach-badge tag-neutral";
-      coachBadgeEl.textContent = "Start";
-      coachMoveEl.textContent = "Starting position";
-      coachDetailEl.textContent = maxPly > 0
-        ? "Press ▶ or click any move below to step through the game."
-        : "No moves to review.";
-      clearArrows();
-      return;
-    }
-
-    const moveNum = Math.ceil(reviewIndex / 2);
-    const moverLabel = entry.moverSide === userSide ? "You" : "Opponent";
-    const movePrefix = entry.moverSide === 1 ? `${moveNum}.` : `${moveNum}...`;
-    coachMoveEl.textContent = `${movePrefix} ${entry.san} (${moverLabel})`;
-
-    if (!entry.analysis) {
-      evalFillEl.style.width = "50%";
-      evalScoreEl.textContent = "...";
-      coachBadgeEl.className = "coach-badge tag-neutral";
-      coachBadgeEl.textContent = "Pending";
-      coachDetailEl.textContent = "Evaluating move...";
-      clearArrows();
-      return;
-    }
-
-    const an = entry.analysis;
-    evalFillEl.style.width = `${evalToBarPercent(an.evalWhite)}%`;
-    evalScoreEl.textContent = formatEval(an.evalWhite);
-
-    coachBadgeEl.className = `coach-badge ${tagCssClass(an.tag)}`;
-    coachBadgeEl.textContent = an.tag;
-
-    const showAlternative =
-      an.bestMove !== null &&
-      an.bestMove !== entry.move &&
-      an.tag !== "Best" &&
-      an.tag !== "Forced";
-
-    if (an.tag === "Forced") {
-      coachDetailEl.textContent = "Only legal move available.";
-      clearArrows();
-    } else if (an.tag === "Best") {
-      coachDetailEl.textContent = "Strongest choice in this position.";
-      clearArrows();
-    } else if (showAlternative) {
-      const lossText = an.cpLoss > 0 ? ` (−${(an.cpLoss / 100).toFixed(1)})` : "";
-      coachDetailEl.textContent = `Better was ${an.bestMoveSan}${lossText}`;
-      drawBestMoveArrow(an.bestMove & 63, (an.bestMove >> 6) & 63);
-    } else {
-      coachDetailEl.textContent = "Solid continuation.";
-      clearArrows();
-    }
-  }
-
-  function scrollToBoard() {
-    const boardRect = boardEl.getBoundingClientRect();
-    const panelRect = analysisPanel.getBoundingClientRect();
-    const isStacked = panelRect.top >= boardRect.bottom - 10;
-    if (isStacked) {
-      opponentBarEl.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }
-
-  function goToPly(index, shouldScrollToBoard = false) {
-    if (!reviewMode) return;
-    reviewIndex = Math.max(0, Math.min(gameHistory.length - 1, index));
-    updatePlayerBars();
-    updateReviewStepUI();
-    renderMoveList();
-    render();
-    saveSession();
-    if (shouldScrollToBoard) {
-      scrollToBoard();
-    }
-  }
-
-  function openPostGameAnalysis(isRestore = false, initialIndex = null) {
-    const currentGameId = activeGameId;
-    reviewMode = true;
-    reviewIndex = initialIndex !== null
-      ? Math.max(0, Math.min(gameHistory.length - 1, initialIndex))
-      : gameHistory.length - 1;
-    selectedSq = null;
-
-    const outcome = getOutcomeInfo();
-    const totalFullMoves = Math.ceil((gameHistory.length - 1) / 2);
-    resultTitleEl.textContent = outcome.title;
-    resultSubtitleEl.textContent = `${outcome.reason} • ${totalFullMoves} move${totalFullMoves === 1 ? "" : "s"} • ${difficultyLabel} • ${timeLabel}`;
-
-    analysisPanel.classList.add("open");
-    updateAccuracySummary();
-    updateReviewStepUI();
-    renderMoveList();
-    updatePlayerBars();
-    render();
-
-    const totalPlies = gameHistory.length - 1;
-    const needsAnalysis = totalPlies > 0 && gameHistory.slice(1).some(e => !e.analysis);
-
-    if (needsAnalysis) {
-      analysisReady = false;
-      analysisProgressEl.classList.add("active");
-      analysisProgressFillEl.style.width = "0%";
-      analysisProgressTextEl.textContent = `Analyzing game (0 / ${totalPlies})...`;
-
-      G.analyzeGameAsync(
-        gameHistory,
-        (done, total) => {
-          if (currentGameId !== activeGameId) return;
-          const pct = Math.round((done / total) * 100);
-          analysisProgressFillEl.style.width = `${pct}%`;
-          analysisProgressTextEl.textContent = `Analyzing game (${done} / ${total})...`;
-          updateAccuracySummary();
-          updateReviewStepUI();
-          renderMoveList();
-        },
-        () => {
-          if (currentGameId !== activeGameId) return;
-          analysisReady = true;
-          analysisProgressEl.classList.remove("active");
-          updateAccuracySummary();
-          updateReviewStepUI();
-          renderMoveList();
-          saveSession();
-        }
-      );
-    } else {
-      analysisReady = true;
-      analysisProgressEl.classList.remove("active");
-    }
-
-    if (!isRestore) {
-      const boardRect = boardEl.getBoundingClientRect();
-      const panelRect = analysisPanel.getBoundingClientRect();
-      if (panelRect.top >= boardRect.bottom - 10) {
-        analysisPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
-    }
-  }
-
-  // --- Board Interaction & Rendering ---
-
-  function openPromotionPicker(moves) {
-    pendingPromotions = moves;
-    promoChoicesEl.innerHTML = "";
-    const isWhite = userSide === 1;
-
-    for (let i = 0; i < moves.length; i++) {
-      const m = moves[i];
-      const promoType = (m >> 12) & 7;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `promo-btn ${isWhite ? "white" : "black"}`;
-      btn.textContent = G.GLYPHS[promoType];
-      btn.addEventListener("click", () => {
-        promoOverlay.classList.remove("open");
-        pendingPromotions = null;
-        commitMove(m);
-      });
-      promoChoicesEl.appendChild(btn);
-    }
-
-    promoOverlay.classList.add("open");
-  }
-
-  function handleSquareClick(sq) {
-    if (gameOver || reviewMode || opponentThinking || pendingPromotions || pos.turn !== userSide) {
-      return;
-    }
-
-    const clickedPiece = pos.board[sq];
-
-    if (selectedSq !== null) {
-      const matching = [];
-      for (let i = 0; i < legalMovesCache.length; i++) {
-        const m = legalMovesCache[i];
-        if ((m & 63) === selectedSq && ((m >> 6) & 63) === sq) {
-          matching.push(m);
-        }
-      }
-
-      if (matching.length === 1) {
-        commitMove(matching[0]);
-        return;
-      }
-      if (matching.length > 1) {
-        openPromotionPicker(matching);
-        return;
-      }
-    }
-
-    if (clickedPiece !== 0 && (userSide === 1 ? clickedPiece > 0 : clickedPiece < 0)) {
-      selectedSq = selectedSq === sq ? null : sq;
-    } else {
-      selectedSq = null;
-    }
-
-    render();
-  }
-
-  function render() {
-    boardEl.innerHTML = "";
-
-    const snap = getDisplaySnapshot();
-    const displayPos = snap.pos;
-    const displayMove = snap.move;
-
-    const selectedTargets = new Map();
-    if (!reviewMode && selectedSq !== null) {
-      for (let i = 0; i < legalMovesCache.length; i++) {
-        const m = legalMovesCache[i];
-        if ((m & 63) === selectedSq) {
-          selectedTargets.set((m >> 6) & 63, m);
-        }
-      }
-    }
-
-    const checkedKingSq = G.isInCheck(displayPos, displayPos.turn)
-      ? (displayPos.turn === 1 ? displayPos.wKing : displayPos.bKing)
-      : -1;
-
-    const lastFrom = displayMove !== null ? (displayMove & 63) : -1;
-    const lastTo = displayMove !== null ? ((displayMove >> 6) & 63) : -1;
-
-    for (let vr = 0; vr < 8; vr++) {
-      for (let vc = 0; vc < 8; vc++) {
-        const r = viewAsSide === 1 ? vr : 7 - vr;
-        const c = viewAsSide === 1 ? vc : 7 - vc;
-        const sq = (r << 3) | c;
-
-        const sqEl = document.createElement("div");
-        const classes = ["square", (r + c) % 2 === 0 ? "light" : "dark"];
-
-        if (sq === lastFrom || sq === lastTo) classes.push("last-move");
-        if (!reviewMode && sq === selectedSq) classes.push("selected");
-        if (sq === checkedKingSq) classes.push("in-check");
-
-        const targetMove = selectedTargets.get(sq);
-        if (targetMove !== undefined) {
-          const isCapture = displayPos.board[sq] !== 0 || ((targetMove >> 15) & 3) === 1;
-          classes.push(isCapture ? "legal-capture" : "legal-empty");
-        }
-
-        sqEl.className = classes.join(" ");
-        sqEl.dataset.square = `${G.FILES[c]}${8 - r}`;
-
-        if (vc === 0) {
-          const rankLabel = document.createElement("span");
-          rankLabel.className = "coord rank";
-          rankLabel.textContent = 8 - r;
-          sqEl.appendChild(rankLabel);
-        }
-        if (vr === 7) {
-          const fileLabel = document.createElement("span");
-          fileLabel.className = "coord file";
-          fileLabel.textContent = G.FILES[c];
-          sqEl.appendChild(fileLabel);
-        }
-
-        const p = displayPos.board[sq];
-        if (p !== 0) {
-          const pieceEl = document.createElement("span");
-          pieceEl.className = `piece ${p > 0 ? "white" : "black"}`;
-          pieceEl.textContent = G.GLYPHS[p > 0 ? p : -p];
-          sqEl.appendChild(pieceEl);
-        }
-
-        sqEl.addEventListener("click", () => handleSquareClick(sq));
-        boardEl.appendChild(sqEl);
-      }
-    }
-  }
-
-  // --- Event Listeners ---
-
-  easyBtn.addEventListener("click", () => selectDifficulty(2, "Easy"));
-  hardBtn.addEventListener("click", () => selectDifficulty(4, "Hard"));
-
-  time1Btn.addEventListener("click", () =>
-    startNewGame(pendingDifficulty.depth, pendingDifficulty.label, 60000, "1 min"));
-  time5Btn.addEventListener("click", () =>
-    startNewGame(pendingDifficulty.depth, pendingDifficulty.label, 300000, "5 min"));
-  time10Btn.addEventListener("click", () =>
-    startNewGame(pendingDifficulty.depth, pendingDifficulty.label, 600000, "10 min"));
-  timeNoneBtn.addEventListener("click", () =>
-    startNewGame(pendingDifficulty.depth, pendingDifficulty.label, null, "No time"));
-
-  timeBackBtn.addEventListener("click", () => {
-    timeOverlay.classList.remove("open");
-    difficultyOverlay.classList.add("open");
-  });
-
-  newGameBtn.addEventListener("click", openDifficultyOverlay);
-  playAgainBtn.addEventListener("click", openDifficultyOverlay);
-
-  firstBtn.addEventListener("click", () => goToPly(0, true));
-  prevBtn.addEventListener("click", () => goToPly(reviewIndex - 1, true));
-  nextBtn.addEventListener("click", () => goToPly(reviewIndex + 1, true));
-  lastBtn.addEventListener("click", () => goToPly(gameHistory.length - 1, true));
-
-  flipBtn.addEventListener("click", () => {
-    viewAsSide = -viewAsSide;
-    updatePlayerBars();
-    updateReviewStepUI();
-    render();
-    saveSession();
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (!reviewMode) return;
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      goToPly(reviewIndex - 1, true);
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      goToPly(reviewIndex + 1, true);
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      goToPly(0, true);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      goToPly(gameHistory.length - 1, true);
-    }
-  });
-
-  window.addEventListener("pagehide", () => {
-    if (gameStarted && !gameOver) syncClock();
-    saveSession();
-  });
-
-  if (!restoreSession()) {
-    updatePlayerBars();
-    render();
-  }
-})();
+  global.ChessGame = {
+    FILES,
+    GLYPHS,
+    SCORE_POINTS,
+    MATE_SCORE,
+    createInitialPosition,
+    clonePosition,
+    positionKey,
+    isInCheck,
+    makeMove,
+    generateLegalMoves,
+    isInsufficientMaterial,
+    moveToSan,
+    chooseMoveAsync,
+    cancelSearch,
+    analyzeGameAsync,
+    cancelAnalysis,
+    getActiveOpening: () => activeOpeningStrategy
+  };
+})(window);
