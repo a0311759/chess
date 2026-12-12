@@ -1,5 +1,4 @@
 
-
 (function () {
   "use strict";
 
@@ -517,7 +516,6 @@
     stopClock();
     pendingPromotions = null;
     promoOverlay.classList.remove("open");
-    if (S) S.gameEnd(flaggedSide !== userSide);
     updatePlayerBars();
     updateStatus();
     openPostGameAnalysis(false);
@@ -612,7 +610,6 @@
     legalMovesCache = G.generateLegalMoves(pos);
 
     metaBadgeEl.textContent = `${difficultyLabel} • ${timeLabel}`;
-    if (S) S.gameStart();
     startClock();
     updatePlayerBars();
     updateStatus();
@@ -651,6 +648,8 @@
     else blackPoints += gained;
 
     G.makeMove(pos, move, 0);
+    if (S) S.playForMove(posBefore, move);
+
     lastMove = move;
     selectedSq = null;
 
@@ -670,8 +669,6 @@
 
     checkGameEnd();
     if (gameOver) {
-      const outcome = getOutcomeInfo();
-      if (S) S.gameEnd(outcome.title === "You Win!");
       stopClock();
       updatePlayerBars();
       updateStatus();
@@ -679,8 +676,6 @@
       saveSession();
       return;
     }
-
-    if (S) S.playForMove(posBefore, move, pos);
 
     updatePlayerBars();
     updateStatus();
@@ -702,8 +697,6 @@
     } else {
       checkGameEnd();
       if (gameOver) {
-        const outcome = getOutcomeInfo();
-        if (S) S.gameEnd(outcome.title === "You Win!");
         stopClock();
         updatePlayerBars();
         updateStatus();
@@ -1292,6 +1285,12 @@
       e.preventDefault();
       goToPly(gameHistory.length - 1, true);
     }
+  });
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn || btn.disabled || btn.classList.contains("promo-btn")) return;
+    if (S) S.move();
   });
 
   window.addEventListener("pagehide", () => {
