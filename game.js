@@ -1,4 +1,5 @@
 
+
 (function (global) {
   "use strict";
 
@@ -645,16 +646,13 @@
     const entries = OPENING_BOOK[key];
     if (!entries || entries.length === 0) return null;
 
-    // Reset strategy at the start of a new game
     if (pos.fullmove === 1) {
       activeOpeningStrategy = null;
     }
 
-    // Filter to legal moves only
     const valid = entries.filter(e => legalMoves.indexOf(e.move) !== -1);
     if (valid.length === 0) return null;
 
-    // Pick a random strategy if none is active yet
     if (!activeOpeningStrategy) {
       const strategies = [];
       for (let i = 0; i < valid.length; i++) {
@@ -665,7 +663,6 @@
       activeOpeningStrategy = strategies[Math.floor(Math.random() * strategies.length)];
     }
 
-    // Prefer moves belonging to the chosen strategy
     const matching = valid.filter(e => e.name === activeOpeningStrategy);
     const pool = matching.length > 0 ? matching : valid;
     const chosen = pool[Math.floor(Math.random() * pool.length)];
@@ -918,7 +915,6 @@
       return;
     }
 
-    // Check world-class opening book first
     const bookMove = pickOpeningMove(searchPos, rootMoves);
     if (bookMove) {
       searchTimer = setTimeout(() => {
